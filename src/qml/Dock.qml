@@ -60,6 +60,7 @@ Window {
         }
     }
     onShownChanged: dock.setWatching(shown)
+    Component.onDestruction: dock.setWatching(false) // the dock window is destroyed when it is switched off (main.cpp)
     onVisibleChanged: {
         dock.setWatching(visible && shown)
         desktop.setInputRegion(root, maskRect)

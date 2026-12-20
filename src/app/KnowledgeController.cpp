@@ -169,16 +169,18 @@ KnowledgeController::KnowledgeController(NotchController *notch, AudioController
     m_scanTimer.setSingleShot(true);
     connect(&m_scanTimer, &QTimer::timeout, this, &KnowledgeController::scan);
     m_scanTimer.start(20000);
+    // The shelf says when its files change; the slow round is only a safety net for a file edited in place.
+    connect(notch, &NotchController::countChanged, this, [this] { if (!m_scanTimer.isActive()) m_scanTimer.start(10000); });
     auto *again = new QTimer(this);
-    again->setInterval(3 * 60 * 1000);
+    again->setInterval(30 * 60 * 1000);
     connect(again, &QTimer::timeout, this, [this] { if (!m_scanTimer.isActive()) m_scanTimer.start(1000); });
     again->start();
     connect(audio, &AudioController::finished, this, [this] { m_scanTimer.start(5000); });
     connect(audio, &AudioController::modelsChanged, this, [this] { if (m_enabled && meaningReady() && m_stats.value(QStringLiteral("vectors")).toInt() < m_stats.value(QStringLiteral("chunks")).toInt()) m_scanTimer.start(4000); }); // the embedding model arrived: the passages get their meaning
     // the index waits while a recording is processed or recorded: both want the processor
+    // (only looked at while the index is being built: started in scan(), stopped when it finishes)
     m_pauseTimer.setInterval(1000);
     connect(&m_pauseTimer, &QTimer::timeout, this, [this] { m_pause = m_audio->processing(); });
-    m_pauseTimer.start();
     m_idleTimer.setInterval(30000);
     connect(&m_idleTimer, &QTimer::timeout, this, &KnowledgeController::idleCheck);
     m_idleTimer.start();
@@ -282,6 +284,8 @@ void KnowledgeController::scan()
     }
     m_indexing = true;
     m_cancelIndex = false;
+    m_pause = false;
+    m_pauseTimer.start();
     m_status = tr("Looking at your files…");
     emit changed();
     const QVariantList items = m_notch->knowledgeItems(), meetings = m_audio->knowledgeMeetings();
@@ -295,6 +299,8 @@ void KnowledgeController::index(const QVariantList &items, const QVariantList &m
     const auto finish = [this](const QString &status, const KnowledgeStore::Stats &st) {
         QMetaObject::invokeMethod(this, [this, status, st] {
             m_indexing = false;
+            m_pauseTimer.stop();
+            m_pause = false;
             m_status = status;
             m_stats = QVariantMap{{QStringLiteral("docs"), st.docs}, {QStringLiteral("chunks"), st.chunks}, {QStringLiteral("vectors"), st.vectors}, {QStringLiteral("sizeText"), sizeText(st.bytes)}};
             emit changed();

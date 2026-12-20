@@ -2470,26 +2470,31 @@ Window {
                     }
                 }
 
-                // Music: the player, and (when lyrics are on) the words beside it, half and half.
-                RowLayout {
-                    visible: root.page === "music" && media.active
+                // Music: the player, and (when lyrics are on) the words beside it, half and half. Built only while the Music page
+                // shows (like the other pages): kept out of sight, the cards held the cover, its blur and their timers on every screen.
+                Loader {
+                    active: root.page === "music" && media.active
+                    visible: active
                     Layout.fillWidth: true
                     Layout.leftMargin: 12 // the same edges as the action bar above
                     Layout.rightMargin: 12
-                    spacing: 12
-                    // Both halves are the same size and height, so the two cards line up.
-                    MediaCard {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: 1
-                        Layout.minimumHeight: 206
-                    }
-                    LyricsPanel {
-                        visible: lyrics.enabled
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: 1
-                        Layout.minimumHeight: 206
+                    Layout.preferredHeight: item ? Math.max(206, item.implicitHeight) : 0
+                    sourceComponent: RowLayout {
+                        spacing: 12
+                        // Both halves are the same size and height, so the two cards line up.
+                        MediaCard {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.preferredWidth: 1
+                            Layout.minimumHeight: 206
+                        }
+                        LyricsPanel {
+                            visible: lyrics.enabled
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.preferredWidth: 1
+                            Layout.minimumHeight: 206
+                        }
                     }
                 }
 

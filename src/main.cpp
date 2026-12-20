@@ -572,20 +572,33 @@ int main(int argc, char *argv[])
         const QString screenName = screen->name();
         const auto barOn = [&monitors, &panelBar, screenName] { return MonitorModel::flagFor(monitors.option(screenName, QStringLiteral("bar")), panelBar.enabled()); };
         const auto dockOn = [&monitors, &dock, screenName] { return MonitorModel::flagFor(monitors.option(screenName, QStringLiteral("dock")), dock.enabled()); };
-        if (auto *bar = qobject_cast<QQuickWindow *>(barWindow.create())) {
-            bar->setScreen(screen);
-            desktop.attachBar(bar);
-            const auto apply = [bar, &panelBar, &desktop, barOn] {
-                desktop.setBarReserve(bar, barOn() && panelBar.behavior() == QLatin1String("always") && panelBar.reserve() ? panelBar.height() : 0);
-                bar->setVisible(barOn());
-            };
-            apply();
-            QObject::connect(&panelBar, &PanelBar::changed, bar, apply);
-            QObject::connect(&monitors, &Monitors::changed, bar, apply);
-            bars.insert(screen, bar);
-        } else {
-            qCritical().noquote() << barWindow.errorString();
-        }
+        // The status bar exists only while it is switched on for this monitor: a hidden window still holds its whole QML tree and
+        // its graphics resources, so switching it off destroys it, and switching it on builds it again.
+        const auto syncBar = [&bars, &barWindow, &desktop, &panelBar, screen, barOn] {
+            QQuickWindow *bar = bars.value(screen);
+            if (!barOn()) {
+                if (bar) {
+                    bars.remove(screen);
+                    desktop.setBarReserve(bar, 0);
+                    bar->hide();
+                    bar->deleteLater(); // later: the change may come from a click inside this very window
+                }
+                return;
+            }
+            if (!bar) {
+                bar = qobject_cast<QQuickWindow *>(barWindow.create());
+                if (!bar) {
+                    qCritical().noquote() << barWindow.errorString();
+                    return;
+                }
+                bar->setScreen(screen);
+                desktop.attachBar(bar);
+                bars.insert(screen, bar);
+            }
+            desktop.setBarReserve(bar, panelBar.behavior() == QLatin1String("always") && panelBar.reserve() ? panelBar.height() : 0);
+            bar->setVisible(true);
+        };
+        syncBar(); // before the notch, so the notch draws above it
         auto *window = qobject_cast<QQuickWindow *>(notchWindow.create());
         if (!window) {
             qCritical().noquote() << notchWindow.errorString();
@@ -596,21 +609,16 @@ int main(int argc, char *argv[])
         desktop.setAboveBar(window, barOn()); // the bar must not cover the notch panel
         window->show();
         windows.insert(screen, window);
-        const auto aboveBar = [window, &desktop, barOn] { desktop.setAboveBar(window, barOn()); };
+        // the bar first (it may have just been built), then the notch back above it
+        const auto aboveBar = [window, &desktop, barOn, syncBar] { syncBar(); desktop.setAboveBar(window, barOn()); };
         QObject::connect(&panelBar, &PanelBar::changed, window, aboveBar);
         QObject::connect(&monitors, &Monitors::changed, window, aboveBar);
         if (!QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
             // The bar can slip over the notch again (a full-screen app closing, Windows re-sorting topmost windows):
             // look now and then, and leave it alone while one of the notch's own menus is open.
-            auto *keepAbove = new QTimer(window);
-            keepAbove->setInterval(2000);
-            QObject::connect(keepAbove, &QTimer::timeout, window, [window, &desktop, barOn] {
-                if (barOn() && window->isVisible() && !window->property("anyMenu").toBool())
-                    desktop.setAboveBar(window, true);
-            });
-            keepAbove->start();
             // Windows especially: a Tool window can lose topmost or vanish behind peers after the shell re-sorts
             // z-order or an app restores. Bring it back; menus must stay reachable (raise when they open, not here).
+            // One timer does both (raising it on top also puts it above the bar): one wake-up instead of two.
             auto *notchGuard = new QTimer(window);
             notchGuard->setInterval(2000);
             QObject::connect(notchGuard, &QTimer::timeout, window, [window, &desktop] {
@@ -622,35 +630,51 @@ int main(int argc, char *argv[])
             notchGuard->start();
         }
 
-        auto *dockView = qobject_cast<QQuickWindow *>(dockWindow.create());
-        if (!dockView) {
-            qCritical().noquote() << dockWindow.errorString();
-            return;
-        }
-        dockView->setScreen(screen);
-        desktop.attachDock(dockView, dock.position());
-        dockView->setVisible(dockOn());
-        QObject::connect(&dock, &AppDock::enabledChanged, dockView, [dockView, dockOn] { dockView->setVisible(dockOn()); });
-        QObject::connect(&monitors, &Monitors::changed, dockView, [dockView, dockOn] { dockView->setVisible(dockOn()); });
-        // Another edge: hide, re-anchor, show again (queued so the window has taken its new size from QML).
-        QObject::connect(&dock, &AppDock::positionChanged, dockView, [dockView, &dock, &desktop, dockOn] {
-            dockView->hide();
-            desktop.moveDock(dockView, dock.position());
-            dockView->setVisible(dockOn());
-        }, Qt::QueuedConnection);
-        if (!QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
-            // Same drift as the notch on Windows: keep the dock on top and shown while it is enabled.
-            auto *dockGuard = new QTimer(dockView);
-            dockGuard->setInterval(2000);
-            QObject::connect(dockGuard, &QTimer::timeout, dockView, [dockView, dockOn, &desktop] {
-                if (dockOn() && !dockView->isVisible())
-                    dockView->show();
-                if (dockView->isVisible())
+        // The dock, like the bar, exists only while it is switched on for this monitor (a hidden one kept its QML and graphics).
+        const auto syncDock = [&docks, &dockWindow, &dock, &desktop, screen, dockOn] {
+            QQuickWindow *dockView = docks.value(screen);
+            if (!dockOn()) {
+                if (dockView) {
+                    docks.remove(screen);
+                    dockView->hide();
+                    dockView->deleteLater(); // later: the switch may have been flipped from the dock's own menu
+                }
+                return;
+            }
+            if (dockView) {
+                dockView->setVisible(true);
+                return;
+            }
+            dockView = qobject_cast<QQuickWindow *>(dockWindow.create());
+            if (!dockView) {
+                qCritical().noquote() << dockWindow.errorString();
+                return;
+            }
+            dockView->setScreen(screen);
+            desktop.attachDock(dockView, dock.position());
+            dockView->setVisible(true);
+            // Another edge: hide, re-anchor, show again (queued so the window has taken its new size from QML).
+            QObject::connect(&dock, &AppDock::positionChanged, dockView, [dockView, &dock, &desktop] {
+                dockView->hide();
+                desktop.moveDock(dockView, dock.position());
+                dockView->setVisible(true);
+            }, Qt::QueuedConnection);
+            if (!QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+                // Same drift as the notch on Windows: keep the dock on top and shown while it exists.
+                auto *dockGuard = new QTimer(dockView);
+                dockGuard->setInterval(2000);
+                QObject::connect(dockGuard, &QTimer::timeout, dockView, [dockView, &desktop] {
+                    if (!dockView->isVisible())
+                        dockView->show();
                     desktop.raiseOnTop(dockView);
-            });
-            dockGuard->start();
-        }
-        docks.insert(screen, dockView);
+                });
+                dockGuard->start();
+            }
+            docks.insert(screen, dockView);
+        };
+        syncDock();
+        QObject::connect(&dock, &AppDock::enabledChanged, window, syncDock, Qt::QueuedConnection);
+        QObject::connect(&monitors, &Monitors::changed, window, syncDock, Qt::QueuedConnection);
     };
     for (QScreen *screen : app.screens())
         if (monitors.shown(screen)) // a monitor switched off in Settings has no notch, bar or dock
