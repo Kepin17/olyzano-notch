@@ -80,6 +80,9 @@ inline QHash<int, QString> &forcedPrograms() { static QHash<int, QString> h; ret
 inline QString programPath(Engine e)
 {
     if (e == Engine::Qt) return QStringLiteral("qt");
+#ifdef NOTCH_HAVE_QTPDF
+    if (e == Engine::Poppler && !forcedPrograms().contains(int(e))) return QStringLiteral("qtpdf"); // pages and text are read inside the program (PdfEngine)
+#endif
     static QHash<int, QString> cache;
     if (forcedPrograms().contains(int(e))) return forcedPrograms().value(int(e));
     if (cache.contains(int(e))) return cache.value(int(e));

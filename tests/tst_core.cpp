@@ -44,6 +44,7 @@
 #include "audio/WavFile.h"
 #include "services/ConvertModel.h"
 #include "services/DocTools.h"
+#include "services/PdfEngine.h"
 #include "services/Watermark.h"
 #include "services/PdfSecurity.h"
 #include "services/Stamp.h"
@@ -122,7 +123,9 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QPageSize>
 #include <QPainter>
+#include <QPdfWriter>
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QStandardPaths>
@@ -5439,6 +5442,60 @@ private slots:
         QVERIFY(isPasswordProblem("Command Line Error: Incorrect password"));
         QVERIFY(isPasswordProblem("**** Error: Password did not work."));
         QVERIFY(!isPasswordProblem("Syntax Error: Couldn't read xref table"));
+    }
+
+    // The PDF tools inside the program (Qt PDF + qpdf): what Windows users get with nothing installed.
+    void pdfEngineRun()
+    {
+        if (!PdfEngine::canRead() || !PdfEngine::canWrite())
+            QSKIP("built without Qt PDF or qpdf");
+        QTemporaryDir work;
+        const QString a = work.filePath(QStringLiteral("a.pdf")), b = work.filePath(QStringLiteral("b.pdf"));
+        {
+            QPdfWriter w(a);
+            w.setPageSize(QPageSize(QPageSize::A4));
+            QPainter p(&w);
+            for (int i = 1; i <= 3; ++i) {
+                if (i > 1)
+                    w.newPage();
+                p.drawText(200, 400, QStringLiteral("Halaman %1").arg(i));
+            }
+        }
+        {
+            QPdfWriter w(b);
+            QPainter p(&w);
+            p.drawText(200, 400, QStringLiteral("Kedua"));
+        }
+        QCOMPARE(DocTools::pdfPageCount(a), 3);
+        QCOMPARE(DocTools::pdfStatus(a), QStringLiteral("ok"));
+        QString text;
+        QCOMPARE(PdfEngine::text(a, 2, 2, &text), QString());
+        QVERIFY(text.contains(QStringLiteral("Halaman 2")));
+        QStringList images;
+        QCOMPARE(PdfEngine::renderPages(a, 72, QStringLiteral("png"), work.filePath(QStringLiteral("p")), 1, -1, &images), QString());
+        QCOMPARE(images.size(), 3);
+        QVERIFY(QImage(images.first()).width() > 500);
+        const QString merged = work.filePath(QStringLiteral("m.pdf"));
+        QCOMPARE(DocTools::mergePdfs({a, b}, merged), QString());
+        QCOMPARE(DocTools::pdfPageCount(merged), 4);
+        const QString picked = work.filePath(QStringLiteral("e.pdf"));
+        QCOMPARE(DocTools::extractPages(a, {3, 1}, picked), QString());
+        QCOMPARE(DocTools::pdfPageCount(picked), 2);
+        QCOMPARE(PdfEngine::text(picked, 1, 1, &text), QString());
+        QVERIFY(text.contains(QStringLiteral("Halaman 3")));
+        QStringList parts;
+        QCOMPARE(DocTools::splitPdf(a, work.path(), QStringLiteral("a"), &parts), QString());
+        QCOMPARE(parts.size(), 3);
+        QVERIFY(QFileInfo::exists(work.filePath(QStringLiteral("a - page 2.pdf"))));
+        PdfSecurity::LockOptions lock;
+        lock.userPassword = QStringLiteral("rahasia");
+        const QString locked = work.filePath(QStringLiteral("l.pdf")), opened = work.filePath(QStringLiteral("u.pdf"));
+        QCOMPARE(DocTools::protectPdf(a, locked, lock), QString());
+        QCOMPARE(DocTools::pdfStatus(locked), QStringLiteral("protected"));
+        QCOMPARE(DocTools::unlockPdf(locked, opened, QStringLiteral("salah")), QStringLiteral("the password did not work"));
+        QCOMPARE(DocTools::unlockPdf(locked, opened, QStringLiteral("rahasia")), QString());
+        QCOMPARE(DocTools::pdfStatus(opened), QStringLiteral("ok"));
+        QCOMPARE(DocTools::pdfPageCount(opened), 3);
     }
 
     void pdfPasswordRun()

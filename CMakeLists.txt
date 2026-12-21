@@ -36,6 +36,7 @@ qt_add_library(notch_core STATIC
     src/services/FolderWatcher.h src/services/FolderWatcher.cpp
     src/services/TextTools.h
     src/services/GpuInfo.h src/services/GpuInfo.cpp src/services/Chunker.h src/services/TaskSuggest.h src/services/Retrieval.h src/services/KnowledgeStore.h src/services/KnowledgeStore.cpp src/audio/HardwarePlan.h src/services/Watermark.h src/services/PdfSecurity.h src/services/Stamp.h src/services/Matting.h src/services/DocTools.h src/services/DocTools.cpp src/services/ConvertModel.h src/services/Languages.h src/services/OcrPacks.h src/services/OcrPacks.cpp src/services/PdfText.h src/services/DocSummaryModel.h src/services/DocSummarize.h src/services/DocSummarize.cpp
+    src/services/PdfEngine.h src/services/PdfEngine.cpp
     src/services/Vault.h src/services/Vault.cpp
     src/services/ShareCrypto.h src/services/ShareCrypto.cpp
     src/services/Signature.h src/services/Signature.cpp src/services/FormModel.h src/services/FormStore.h src/services/FormStore.cpp src/services/FormServer.h src/services/FormServer.cpp src/services/DeviceLabel.h
@@ -69,6 +70,26 @@ qt_add_resources(notch_core migrations PREFIX "/" BASE database FILES
 )
 target_include_directories(notch_core PUBLIC src third_party)
 target_link_libraries(notch_core PUBLIC Qt6::Core Qt6::Gui Qt6::Sql Qt6::Network Qt6::Concurrent ${NOTCH_CRYPTO})
+# The PDF tools inside the program, so nothing has to be installed for them (Windows has no poppler or ghostscript): Qt PDF (pdfium) reads
+# pages and text, the qpdf library (Apache 2.0) merges, splits, picks pages and locks or unlocks. Either missing: those tools use the
+# external programs as before (src/services/PdfEngine.h). Windows: the qtpdf module of Qt, and `vcpkg install qpdf:x64-windows`.
+option(NOTCH_PDF_ENGINE "Do the PDF tools inside the program (Qt PDF + qpdf) when they are found" ON)
+if(NOTCH_PDF_ENGINE)
+    find_package(Qt6 QUIET COMPONENTS Pdf)
+    if(TARGET Qt6::Pdf)
+        target_link_libraries(notch_core PUBLIC Qt6::Pdf)
+        target_compile_definitions(notch_core PUBLIC NOTCH_HAVE_QTPDF)
+    else()
+        message(WARNING "Qt PDF not found: PDF pages and text need poppler-utils installed")
+    endif()
+    find_package(qpdf CONFIG QUIET)
+    if(TARGET qpdf::libqpdf)
+        target_link_libraries(notch_core PUBLIC qpdf::libqpdf)
+        target_compile_definitions(notch_core PUBLIC NOTCH_HAVE_QPDF)
+    else()
+        message(WARNING "qpdf not found: merging, splitting and locking PDFs need poppler-utils and ghostscript installed")
+    endif()
+endif()
 if(WIN32)
     target_link_libraries(notch_core PUBLIC dxgi) # which graphics processors there are (GpuInfo)
 endif() # Gui: QImage/QPdfWriter in DocTools

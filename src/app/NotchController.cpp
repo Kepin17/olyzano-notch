@@ -1,4 +1,5 @@
 #include "NotchController.h"
+#include "services/PdfEngine.h"
 #include "platform/NotchPaths.h"
 
 #include "services/CleanupService.h"
@@ -1512,13 +1513,18 @@ QString NotchController::quickLookImage(const QString &id)
     const QString cache = cacheDir + u'/' + id + QStringLiteral(".png");
     if (!QFileInfo::exists(cache) || QFileInfo(cache).lastModified() < QFileInfo(path).lastModified()) {
         QDir().mkpath(cacheDir);
-        // pdftoppm -singlefile writes <prefix>.png
-        const int rc = QProcess::execute(QStringLiteral("pdftoppm"),
-                                         {QStringLiteral("-f"), QStringLiteral("1"), QStringLiteral("-l"), QStringLiteral("1"),
-                                          QStringLiteral("-r"), QStringLiteral("110"), QStringLiteral("-png"),
-                                          QStringLiteral("-singlefile"), path, cache.chopped(4)});
-        if (rc != 0)
-            return {};
+        if (PdfEngine::canRead()) { // inside the program: nothing to install
+            if (!PdfEngine::renderPage(path, 1, 110, cache).isEmpty())
+                return {};
+        } else {
+            // pdftoppm -singlefile writes <prefix>.png
+            const int rc = QProcess::execute(QStringLiteral("pdftoppm"),
+                                             {QStringLiteral("-f"), QStringLiteral("1"), QStringLiteral("-l"), QStringLiteral("1"),
+                                              QStringLiteral("-r"), QStringLiteral("110"), QStringLiteral("-png"),
+                                              QStringLiteral("-singlefile"), path, cache.chopped(4)});
+            if (rc != 0)
+                return {};
+        }
     }
     return QUrl::fromLocalFile(cache).toString();
 }
@@ -1899,8 +1905,12 @@ QVariantMap NotchController::previewPage(const QString &idOrFileUrl, int page)
     QDir(dir).removeRecursively(); // the one before is not needed any more
     QDir().mkpath(dir);
     const QString base = dir + QStringLiteral("/page-") + QString::number(++m_previewSerial);
-    const auto r = ProcessRunner::run(QStringLiteral("pdftoppm"), {QStringLiteral("-r"), QStringLiteral("70"), QStringLiteral("-png"), QStringLiteral("-f"), QString::number(n), QStringLiteral("-l"), QString::number(n),
-                                                                 QStringLiteral("-singlefile"), path, base}, 30000);
+    ProcessRunner::Result r;
+    if (PdfEngine::canRead())
+        r.ok = PdfEngine::renderPage(path, n, 70, base + QStringLiteral(".png")).isEmpty();
+    else
+        r = ProcessRunner::run(QStringLiteral("pdftoppm"), {QStringLiteral("-r"), QStringLiteral("70"), QStringLiteral("-png"), QStringLiteral("-f"), QString::number(n), QStringLiteral("-l"), QString::number(n),
+                                                          QStringLiteral("-singlefile"), path, base}, 30000);
     const QImage img(base + QStringLiteral(".png"));
     if (!r.ok || img.isNull())
         return {{QStringLiteral("ok"), false}};
