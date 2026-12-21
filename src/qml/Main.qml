@@ -1376,6 +1376,9 @@ Window {
 
     onPageChanged: {
         memtune.setContext(page)
+        // The new page settles in with a short fade (opacity only, nothing moves), so a click on another page does not jump
+        if (mode === "open" && !island.transitioning && activities.animations)
+            pageFade.restart()
         if (page === "note") {
             // (the loader's own `active: page === "note"` loads it: assigning `active` here broke that binding, and the Note page then stayed in the panel, keeping it tall)
             if (notePageLoader.item)
@@ -1483,8 +1486,12 @@ Window {
         // --debug-hover on Windows, pointer arriving -> content shown: 424 ms with width spring 3.4 and reveal at 85 %, 324 ms
         // with 4.8 and 70 % (160 ms of it is the dwell on the hidden edge). epsilon 0.4 ends the tail of the animation earlier
         // (invisible at that size).
-        Behavior on height { enabled: activities.animations; SpringAnimation { spring: island.closing ? 7 : 5.5; damping: root.damp(island.closing ? 0.9 : root.mode === "idle" ? 0.8 : root.pillLook ? 0.6 : 0.32); epsilon: 0.4 } }
-        Behavior on width { enabled: activities.animations; SpringAnimation { spring: island.closing ? 6 : 4.8; damping: root.damp(island.closing ? 0.9 : root.mode === "idle" ? 0.8 : root.pillLook ? 0.6 : 0.3); epsilon: 0.4 } }
+        // Moving from one page of the open panel to another is not an opening: the panel takes its new size quickly and without
+        // overshoot (critically damped, whatever the Bounce setting), so it does not wobble on every click. The opening itself wobbles
+        // less than it did (0.42 / 0.4, was 0.32 / 0.3), with a little more spring so the content still shows as early.
+        readonly property bool paging: root.mode === "open" && !transitioning
+        Behavior on height { enabled: activities.animations; SpringAnimation { spring: island.closing ? 7 : island.paging ? 7.5 : 6; damping: island.paging ? 1.0 : root.damp(island.closing ? 0.9 : root.mode === "idle" ? 0.8 : root.pillLook ? 0.6 : 0.42); epsilon: 0.4 } }
+        Behavior on width { enabled: activities.animations; SpringAnimation { spring: island.closing ? 6 : island.paging ? 7 : 5.2; damping: island.paging ? 1.0 : root.damp(island.closing ? 0.9 : root.mode === "idle" ? 0.8 : root.pillLook ? 0.6 : 0.4); epsilon: 0.4 } }
         // A panel that stays taller than its page needs (it was seen after a long job, with the old page's height) is brought back to its size: the
         // height is set to the target once more, and bound again.
         Timer {
@@ -2234,6 +2241,7 @@ Window {
                 id: panel
                 x: (parent.width - width) / 2
                 width: root.panelWidth - 20
+                NumberAnimation { id: pageFade; target: panel; property: "opacity"; from: 0.35; to: 1; duration: 150; easing.type: Easing.OutCubic }
                 spacing: 12
 
                 RowLayout {
