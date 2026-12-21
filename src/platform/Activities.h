@@ -216,6 +216,10 @@ private:
     void onCountdownEnd();
     void scanDownloads();
     void pollPrivacy();
+    void pollCamera();  // Linux: which processes hold a camera device open
+    void pollMic();     // Linux: recording streams and mute, from pactl
+    void startPrivacyWatch(); // Linux: wake on camera opens (inotify) and audio changes (pactl subscribe) instead of polling
+    void watchCameras();
     void readMicOutputs();
     void pollDiscord();
 
@@ -239,6 +243,11 @@ private:
     QVariantList m_downloadList;
 
     QTimer m_privacyPoll;
+    QTimer m_cameraSettle, m_micSettle; // Linux: a burst of events becomes one look
+    QProcess m_pactlSub;                // Linux: `pactl subscribe`, while it runs the poll above is only a slow safety net
+    int m_inotify = -1;                 // Linux: inotify on /dev/video* (opens and closes) and /dev (cameras plugged in)
+    QHash<int, QString> m_cameraWatches;
+    class QSocketNotifier *m_inotifyNotifier = nullptr;
     QProcess m_pactl;
     QByteArray m_pactlOut;
     QStringList m_mic, m_camera;

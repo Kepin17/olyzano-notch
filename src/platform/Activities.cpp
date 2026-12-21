@@ -9,7 +9,12 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSocketNotifier>
 #include <QStandardPaths>
+#ifdef Q_OS_LINUX
+#include <sys/inotify.h>
+#include <unistd.h>
+#endif
 #include "platform/WidgetModel.h"
 #ifdef Q_OS_WIN
 #include "platform/WinPrivacy.h"
@@ -48,6 +53,9 @@ Activities::Activities(QObject *parent)
     connect(&m_micTap, &QProcess::readyReadStandardOutput, this, &Activities::onMicTap);
 #if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
     m_privacyPoll.start(); // the microphone's mute state is also shown by the idle clock
+#endif
+#ifdef Q_OS_LINUX
+    startPrivacyWatch();
 #endif
 #ifdef Q_OS_WIN
     m_discordPoll.setInterval(3000);
@@ -371,6 +379,14 @@ void Activities::pollPrivacy()
     }
 #endif
 #ifdef Q_OS_LINUX
+    pollCamera();
+    pollMic();
+#endif
+}
+
+void Activities::pollCamera()
+{
+#ifdef Q_OS_LINUX
     // Camera: a process holding /dev/video* open. Only looked for when there is a camera device.
     QStringList camera;
     if (privacyIndicators() && !QDir(QStringLiteral("/dev")).entryList({QStringLiteral("video*")}, QDir::System).isEmpty()) {
@@ -397,6 +413,12 @@ void Activities::pollPrivacy()
         emit privacyChanged();
     }
 
+#endif
+}
+
+void Activities::pollMic()
+{
+#ifdef Q_OS_LINUX
     // Microphone: recording streams, minus those recording a monitor (what's playing, e.g. Notch's equalizer).
     if (m_pactl.state() == QProcess::NotRunning) {
         m_pactlOut.clear();
@@ -407,11 +429,91 @@ void Activities::pollPrivacy()
 #endif
 }
 
+// Linux: instead of reading every process's open files and running pactl every few seconds, wait to be told. The kernel reports each
+// open and close of a /dev/video* device, and `pactl subscribe` prints a line whenever a recording stream or a source changes; each burst
+// becomes one look. While both work the poll runs once a minute as a safety net; without them it stays at its 5 s.
+void Activities::startPrivacyWatch()
+{
+#ifdef Q_OS_LINUX
+    for (QTimer *t : {&m_cameraSettle, &m_micSettle}) {
+        t->setSingleShot(true);
+        t->setInterval(250);
+    }
+    connect(&m_cameraSettle, &QTimer::timeout, this, &Activities::pollCamera);
+    connect(&m_micSettle, &QTimer::timeout, this, &Activities::pollMic);
+
+    m_inotify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (m_inotify >= 0) {
+        inotify_add_watch(m_inotify, "/dev", IN_CREATE | IN_DELETE); // a camera plugged in or out (not opens: /dev/null is opened all the time)
+        watchCameras();
+        m_inotifyNotifier = new QSocketNotifier(m_inotify, QSocketNotifier::Read, this);
+        connect(m_inotifyNotifier, &QSocketNotifier::activated, this, [this] {
+            alignas(inotify_event) char buf[4096];
+            bool devicesChanged = false;
+            for (;;) {
+                const ssize_t n = ::read(m_inotify, buf, sizeof buf);
+                if (n <= 0)
+                    break;
+                for (ssize_t i = 0; i < n;) {
+                    const auto *ev = reinterpret_cast<const inotify_event *>(buf + i);
+                    if (ev->len > 0 && (ev->mask & (IN_CREATE | IN_DELETE)) && QByteArray(ev->name).startsWith("video"))
+                        devicesChanged = true;
+                    if (ev->mask & IN_IGNORED)
+                        m_cameraWatches.remove(ev->wd);
+                    i += ssize_t(sizeof(inotify_event)) + ev->len;
+                }
+            }
+            if (devicesChanged)
+                watchCameras();
+            if (privacyIndicators() && !m_cameraSettle.isActive())
+                m_cameraSettle.start();
+        });
+    }
+
+    connect(&m_pactlSub, &QProcess::readyReadStandardOutput, this, [this] {
+        const QByteArray out = m_pactlSub.readAllStandardOutput();
+        // "Event 'new' on source-output #42", "Event 'change' on source #3" (mute), "Event 'change' on server" (default source)
+        if ((out.contains("source-output") || out.contains(" on source ") || out.contains(" on server")) && !m_micSettle.isActive())
+            m_micSettle.start();
+    });
+    connect(&m_pactlSub, &QProcess::started, this, [this] { m_privacyPoll.setInterval(m_inotify >= 0 ? 60000 : 5000); });
+    connect(&m_pactlSub, &QProcess::finished, this, [this] { m_privacyPoll.setInterval(5000); }); // (the sound server went away: poll again)
+    connect(&m_pactlSub, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) { m_privacyPoll.setInterval(5000); });
+    m_pactlSub.start(QStringLiteral("pactl"), {QStringLiteral("subscribe")});
+#endif
+}
+
+void Activities::watchCameras()
+{
+#ifdef Q_OS_LINUX
+    if (m_inotify < 0)
+        return;
+    const QStringList devices = QDir(QStringLiteral("/dev")).entryList({QStringLiteral("video*")}, QDir::System);
+    for (const QString &d : devices) {
+        const QString path = QStringLiteral("/dev/") + d;
+        if (std::find(m_cameraWatches.cbegin(), m_cameraWatches.cend(), path) != m_cameraWatches.cend())
+            continue;
+        const int wd = inotify_add_watch(m_inotify, QFile::encodeName(path).constData(), IN_OPEN | IN_CLOSE);
+        if (wd >= 0)
+            m_cameraWatches.insert(wd, path);
+    }
+#endif
+}
+
 // m_pactl is destroyed after the members its "finished" slot reads, and QProcess waits for a running child when it goes (which
 // runs that slot): cut the connections first, or the slot reads memory that is already freed (found with AddressSanitizer).
 Activities::~Activities()
 {
     m_pactl.disconnect(this);
+    m_pactlSub.disconnect(this);
+#ifdef Q_OS_LINUX
+    if (m_pactlSub.state() != QProcess::NotRunning) {
+        m_pactlSub.kill();
+        m_pactlSub.waitForFinished(500);
+    }
+    if (m_inotify >= 0)
+        ::close(m_inotify);
+#endif
 }
 
 void Activities::readMicOutputs()
