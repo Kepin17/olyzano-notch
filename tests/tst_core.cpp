@@ -123,9 +123,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QPageSize>
 #include <QPainter>
-#include <QPdfWriter>
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QStandardPaths>
@@ -5444,6 +5442,39 @@ private slots:
         QVERIFY(!isPasswordProblem("Syntax Error: Couldn't read xref table"));
     }
 
+    // A small PDF with real text in Helvetica (one of the 14 fonts every PDF reader has), written by hand so it does not depend on the
+    // fonts the test machine has: under the offscreen platform on Windows, QPdfWriter may find none and write pages without text.
+    static bool writeTextPdf(const QString &path, const QStringList &pages)
+    {
+        QList<QByteArray> objects;
+        const int n = int(pages.size());
+        QByteArray kids;
+        for (int i = 0; i < n; ++i)
+            kids += QByteArray::number(4 + 2 * i) + " 0 R ";
+        objects << "<< /Type /Catalog /Pages 2 0 R >>";
+        objects << "<< /Type /Pages /Kids [" + kids + "] /Count " + QByteArray::number(n) + " >>";
+        objects << "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+        for (int i = 0; i < n; ++i) {
+            const QByteArray stream = "BT /F1 24 Tf 72 720 Td (" + pages.at(i).toLatin1() + ") Tj ET";
+            objects << "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents "
+                           + QByteArray::number(5 + 2 * i) + " 0 R >>";
+            objects << "<< /Length " + QByteArray::number(stream.size()) + " >>\nstream\n" + stream + "\nendstream";
+        }
+        QByteArray out = "%PDF-1.4\n";
+        QList<int> offsets;
+        for (int i = 0; i < objects.size(); ++i) {
+            offsets << int(out.size());
+            out += QByteArray::number(i + 1) + " 0 obj\n" + objects.at(i) + "\nendobj\n";
+        }
+        const int xref = int(out.size());
+        out += "xref\n0 " + QByteArray::number(objects.size() + 1) + "\n0000000000 65535 f \n";
+        for (int o : offsets)
+            out += QByteArray::number(o).rightJustified(10, '0') + " 00000 n \n";
+        out += "trailer\n<< /Size " + QByteArray::number(objects.size() + 1) + " /Root 1 0 R >>\nstartxref\n" + QByteArray::number(xref) + "\n%%EOF\n";
+        QFile f(path);
+        return f.open(QIODevice::WriteOnly) && f.write(out) == out.size();
+    }
+
     // The PDF tools inside the program (Qt PDF + qpdf): what Windows users get with nothing installed.
     void pdfEngineRun()
     {
@@ -5451,21 +5482,8 @@ private slots:
             QSKIP("built without Qt PDF or qpdf");
         QTemporaryDir work;
         const QString a = work.filePath(QStringLiteral("a.pdf")), b = work.filePath(QStringLiteral("b.pdf"));
-        {
-            QPdfWriter w(a);
-            w.setPageSize(QPageSize(QPageSize::A4));
-            QPainter p(&w);
-            for (int i = 1; i <= 3; ++i) {
-                if (i > 1)
-                    w.newPage();
-                p.drawText(200, 400, QStringLiteral("Halaman %1").arg(i));
-            }
-        }
-        {
-            QPdfWriter w(b);
-            QPainter p(&w);
-            p.drawText(200, 400, QStringLiteral("Kedua"));
-        }
+        QVERIFY(writeTextPdf(a, {QStringLiteral("Halaman 1"), QStringLiteral("Halaman 2"), QStringLiteral("Halaman 3")}));
+        QVERIFY(writeTextPdf(b, {QStringLiteral("Kedua")}));
         QCOMPARE(DocTools::pdfPageCount(a), 3);
         QCOMPARE(DocTools::pdfStatus(a), QStringLiteral("ok"));
         QString text;
@@ -5938,8 +5956,9 @@ private slots:
             QVERIFY(outputs.first().second.contains("page 1") && outputs.last().second.contains("page 2"));
             QVERIFY(QImageReader(outputs.first().first).canRead());
             if (!QStandardPaths::findExecutable(QStringLiteral("pdftotext")).isEmpty()) {
-                QCOMPARE(convert(md.left(md.size() - 3) + QStringLiteral(".md"), QStringLiteral("pdf")), QString());
-                QCOMPARE(convert(outputs.first().first, QStringLiteral("txt")), QString());
+                const QString textPdf = m_tmp.filePath(QStringLiteral("text.pdf")); // real text, whatever fonts this machine has
+                QVERIFY(writeTextPdf(textPdf, {QStringLiteral("Some text")}));
+                QCOMPARE(convert(textPdf, QStringLiteral("txt")), QString());
                 QVERIFY(QFileInfo(outputs.first().first).size() > 0);
             }
         }
