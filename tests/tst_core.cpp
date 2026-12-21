@@ -44,6 +44,7 @@
 #include "audio/WavFile.h"
 #include "services/ConvertModel.h"
 #include "services/DocTools.h"
+#include "services/PdfEngine.h"
 #include "services/Watermark.h"
 #include "services/PdfSecurity.h"
 #include "services/Stamp.h"
@@ -1232,11 +1233,11 @@ private slots:
         QVERIFY(mine[0].start > 3.3 && mine[0].end < 4.7);
         QVERIFY(mine[1].start > 5.3 && mine[1].end < 6.7);
         // headphones: nothing leaks, and the old behaviour stays
-        QVector<float> clean(rate * 6, 0.0001f), far(rate * 6, 0.0001f);
-        tone(far, 3, 5, 0.3f, 0.2);
+        QVector<float> clean(rate * 6, 0.0001f), farSide(rate * 6, 0.0001f);
+        tone(farSide, 3, 5, 0.3f, 0.2);
         tone(clean, 0, 2, 0.3f, 0.3);
-        QVERIFY(leakRatio(clean, far, rate) < 0.1);
-        QCOMPARE(micTurns(clean, far, rate, QStringLiteral("You")).size(), 1);
+        QVERIFY(leakRatio(clean, farSide, rate) < 0.1);
+        QCOMPARE(micTurns(clean, farSide, rate, QStringLiteral("You")).size(), 1);
         // the computer plays nothing at all: no leak to measure, the microphone alone decides
         QVector<float> silent(rate * 6, 0.0001f);
         QCOMPARE(leakRatio(clean, silent, rate), 0.0);
@@ -5441,6 +5442,80 @@ private slots:
         QVERIFY(!isPasswordProblem("Syntax Error: Couldn't read xref table"));
     }
 
+    // A small PDF with real text in Helvetica (one of the 14 fonts every PDF reader has), written by hand so it does not depend on the
+    // fonts the test machine has: under the offscreen platform on Windows, QPdfWriter may find none and write pages without text.
+    static bool writeTextPdf(const QString &path, const QStringList &pages)
+    {
+        QList<QByteArray> objects;
+        const int n = int(pages.size());
+        QByteArray kids;
+        for (int i = 0; i < n; ++i)
+            kids += QByteArray::number(4 + 2 * i) + " 0 R ";
+        objects << "<< /Type /Catalog /Pages 2 0 R >>";
+        objects << "<< /Type /Pages /Kids [" + kids + "] /Count " + QByteArray::number(n) + " >>";
+        objects << "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+        for (int i = 0; i < n; ++i) {
+            const QByteArray stream = "BT /F1 24 Tf 72 720 Td (" + pages.at(i).toLatin1() + ") Tj ET";
+            objects << "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents "
+                           + QByteArray::number(5 + 2 * i) + " 0 R >>";
+            objects << "<< /Length " + QByteArray::number(stream.size()) + " >>\nstream\n" + stream + "\nendstream";
+        }
+        QByteArray out = "%PDF-1.4\n";
+        QList<int> offsets;
+        for (int i = 0; i < objects.size(); ++i) {
+            offsets << int(out.size());
+            out += QByteArray::number(i + 1) + " 0 obj\n" + objects.at(i) + "\nendobj\n";
+        }
+        const int xref = int(out.size());
+        out += "xref\n0 " + QByteArray::number(objects.size() + 1) + "\n0000000000 65535 f \n";
+        for (int o : offsets)
+            out += QByteArray::number(o).rightJustified(10, '0') + " 00000 n \n";
+        out += "trailer\n<< /Size " + QByteArray::number(objects.size() + 1) + " /Root 1 0 R >>\nstartxref\n" + QByteArray::number(xref) + "\n%%EOF\n";
+        QFile f(path);
+        return f.open(QIODevice::WriteOnly) && f.write(out) == out.size();
+    }
+
+    // The PDF tools inside the program (Qt PDF + qpdf): what Windows users get with nothing installed.
+    void pdfEngineRun()
+    {
+        if (!PdfEngine::canRead() || !PdfEngine::canWrite())
+            QSKIP("built without Qt PDF or qpdf");
+        QTemporaryDir work;
+        const QString a = work.filePath(QStringLiteral("a.pdf")), b = work.filePath(QStringLiteral("b.pdf"));
+        QVERIFY(writeTextPdf(a, {QStringLiteral("Halaman 1"), QStringLiteral("Halaman 2"), QStringLiteral("Halaman 3")}));
+        QVERIFY(writeTextPdf(b, {QStringLiteral("Kedua")}));
+        QCOMPARE(DocTools::pdfPageCount(a), 3);
+        QCOMPARE(DocTools::pdfStatus(a), QStringLiteral("ok"));
+        QString text;
+        QCOMPARE(PdfEngine::text(a, 2, 2, &text), QString());
+        QVERIFY(text.contains(QStringLiteral("Halaman 2")));
+        QStringList images;
+        QCOMPARE(PdfEngine::renderPages(a, 72, QStringLiteral("png"), work.filePath(QStringLiteral("p")), 1, -1, &images), QString());
+        QCOMPARE(images.size(), 3);
+        QVERIFY(QImage(images.first()).width() > 500);
+        const QString merged = work.filePath(QStringLiteral("m.pdf"));
+        QCOMPARE(DocTools::mergePdfs({a, b}, merged), QString());
+        QCOMPARE(DocTools::pdfPageCount(merged), 4);
+        const QString picked = work.filePath(QStringLiteral("e.pdf"));
+        QCOMPARE(DocTools::extractPages(a, {3, 1}, picked), QString());
+        QCOMPARE(DocTools::pdfPageCount(picked), 2);
+        QCOMPARE(PdfEngine::text(picked, 1, 1, &text), QString());
+        QVERIFY(text.contains(QStringLiteral("Halaman 3")));
+        QStringList parts;
+        QCOMPARE(DocTools::splitPdf(a, work.path(), QStringLiteral("a"), &parts), QString());
+        QCOMPARE(parts.size(), 3);
+        QVERIFY(QFileInfo::exists(work.filePath(QStringLiteral("a - page 2.pdf"))));
+        PdfSecurity::LockOptions lock;
+        lock.userPassword = QStringLiteral("rahasia");
+        const QString locked = work.filePath(QStringLiteral("l.pdf")), opened = work.filePath(QStringLiteral("u.pdf"));
+        QCOMPARE(DocTools::protectPdf(a, locked, lock), QString());
+        QCOMPARE(DocTools::pdfStatus(locked), QStringLiteral("protected"));
+        QCOMPARE(DocTools::unlockPdf(locked, opened, QStringLiteral("salah")), QStringLiteral("the password did not work"));
+        QCOMPARE(DocTools::unlockPdf(locked, opened, QStringLiteral("rahasia")), QString());
+        QCOMPARE(DocTools::pdfStatus(opened), QStringLiteral("ok"));
+        QCOMPARE(DocTools::pdfPageCount(opened), 3);
+    }
+
     void pdfPasswordRun()
     {
         if (QStandardPaths::findExecutable(QStringLiteral("gs")).isEmpty() || QStandardPaths::findExecutable(QStringLiteral("pdfinfo")).isEmpty() || QStandardPaths::findExecutable(QStringLiteral("pdftotext")).isEmpty())
@@ -5881,8 +5956,9 @@ private slots:
             QVERIFY(outputs.first().second.contains("page 1") && outputs.last().second.contains("page 2"));
             QVERIFY(QImageReader(outputs.first().first).canRead());
             if (!QStandardPaths::findExecutable(QStringLiteral("pdftotext")).isEmpty()) {
-                QCOMPARE(convert(md.left(md.size() - 3) + QStringLiteral(".md"), QStringLiteral("pdf")), QString());
-                QCOMPARE(convert(outputs.first().first, QStringLiteral("txt")), QString());
+                const QString textPdf = m_tmp.filePath(QStringLiteral("text.pdf")); // real text, whatever fonts this machine has
+                QVERIFY(writeTextPdf(textPdf, {QStringLiteral("Some text")}));
+                QCOMPARE(convert(textPdf, QStringLiteral("txt")), QString());
                 QVERIFY(QFileInfo(outputs.first().first).size() > 0);
             }
         }

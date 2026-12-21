@@ -145,10 +145,10 @@ Olyzano Notch runs without these; each one switches on a feature. It finds them 
 | Component | What it adds | Linux | Windows |
 |---|---|---|---|
 | **Tesseract OCR** + a language | *OCR* in the Tools menu | `sudo apt install tesseract-ocr tesseract-ocr-eng`<br>(more: `tesseract-ocr-ind`, …) | [UB Mannheim installer](https://github.com/UB-Mannheim/tesseract/wiki): tick languages, add `C:\Program Files\Tesseract-OCR` to `PATH` |
-| **Poppler** | PDF tools, OCR of PDFs | included in the `.deb` | [poppler-windows](https://github.com/oschwartz10612/poppler-windows/releases/latest): unzip, add `Library\bin` to `PATH` |
+| **Poppler** | PDF tools, OCR of PDFs | included in the `.deb` | not needed: PDF pages, text, merge, split, page picking and passwords are built in (Qt PDF + qpdf) |
 | **ffmpeg** | *Convert to* audio and video | recommended by the `.deb` | [ffmpeg builds](https://www.gyan.dev/ffmpeg/builds/): add `bin` to `PATH` |
 | **LibreOffice** | *Convert to* for Word, Excel, PowerPoint | recommended by the `.deb` | [LibreOffice](https://www.libreoffice.org/download/download-libreoffice/): found in its default folder |
-| **Ghostscript** | *Compress PDF* | included in the `.deb` | [Ghostscript](https://ghostscript.com/releases/gsdnld.html) (64-bit AGPL); installer adds to `PATH` |
+| **Ghostscript** | *Compress PDF* (pictures too), watermark, stamp | included in the `.deb` | optional: without it *Compress PDF* still shrinks losslessly (built in); watermark and stamp need [Ghostscript](https://ghostscript.com/releases/gsdnld.html) (64-bit AGPL) |
 | **7-Zip** | *Extract files* for `.7z` / `.rar` (`.zip` and `.tar*` work without it) | `sudo apt install p7zip-full` (`unzip` and `tar` are already there) | [7-Zip](https://www.7-zip.org/); `.zip` and `.tar*` use the built-in `tar` |
 | **KDE Connect** | *Send to device*, files from phone, calls, notifications | `sudo apt install kdeconnect` + [Android](https://play.google.com/store/apps/details?id=org.kde.kdeconnect_tp) / [iOS](https://apps.apple.com/app/kde-connect/id1580245991); pair once | [KDE Connect for Windows](https://kdeconnect.kde.org/download.html) (installer; Store version is not found) + same phone app |
 | **KWin** | Dock: real running apps, window list | part of Plasma | built in (Windows windows) |

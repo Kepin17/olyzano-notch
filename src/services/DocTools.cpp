@@ -3,6 +3,7 @@
 
 #include "platform/ProcessRunner.h"
 #include "services/ConvertModel.h"
+#include "services/PdfEngine.h"
 #include "services/FileService.h"
 
 #include <QDir>
@@ -61,6 +62,8 @@ QString mergePdfs(const QStringList &pdfs, const QString &out)
 {
     if (pdfs.size() < 2)
         return QStringLiteral("choose at least two PDFs");
+    if (PdfEngine::canWrite())
+        return PdfEngine::merge(pdfs, out);
     return run(QStringLiteral("pdfunite"), QStringList(pdfs) << out);
 }
 
@@ -113,8 +116,13 @@ QString compressPdf(const QString &pdf, const QString &out, const QString &level
                              QStringLiteral("-dNOPAUSE"), QStringLiteral("-dBATCH"),
                              QStringLiteral("-dQUIET"), QStringLiteral("-sOutputFile=") + out, pdf},
                             nullptr, 600000);
-    if (!err.isEmpty())
+    if (!err.isEmpty() && err.startsWith(QLatin1String("gs is not installed")) && PdfEngine::canWrite()) {
+        // no ghostscript (the usual case on Windows): what qpdf can do without touching the pictures
+        if (const QString e = PdfEngine::compressLossless(pdf, out); !e.isEmpty())
+            return e;
+    } else if (!err.isEmpty()) {
         return err;
+    }
     if (QFileInfo(out).size() >= QFileInfo(pdf).size()) {
         QFile::remove(out);
         return QStringLiteral("already as small as it gets");
@@ -212,6 +220,8 @@ QString stampPdf(const QString &pdf, const QString &out, const Stamp::Options &o
 
 QString pdfStatus(const QString &pdf)
 {
+    if (PdfEngine::canRead() || PdfEngine::canWrite())
+        return PdfEngine::status(pdf);
     const auto r = ProcessRunner::run(QStringLiteral("pdfinfo"), {pdf}, 20000);
     if (r.ok)
         return QStringLiteral("ok");
@@ -267,9 +277,14 @@ QString protectPdf(const QString &pdf, const QString &out, const PdfSecurity::Lo
     if (!tmp.isValid())
         return QStringLiteral("cannot make a work folder");
     const QString tmpOut = tmp.filePath(QStringLiteral("out.pdf"));
-    const auto r = runWithArgFile(tmp, PdfSecurity::lockArgs(o), pdf, tmpOut);
-    if (!r.ok || QFileInfo(tmpOut).size() == 0)
-        return r.error.isEmpty() ? QStringLiteral("the PDF could not be locked") : QStringLiteral("the PDF could not be locked (%1)").arg(r.error);
+    if (PdfEngine::canWrite()) { // AES-256, in the program
+        if (const QString err = PdfEngine::lock(pdf, tmpOut, o.userPassword, o.ownerPassword, o.allowPrint, o.allowCopy, o.allowChange); !err.isEmpty())
+            return QStringLiteral("the PDF could not be locked (%1)").arg(err);
+    } else {
+        const auto r = runWithArgFile(tmp, PdfSecurity::lockArgs(o), pdf, tmpOut);
+        if (!r.ok || QFileInfo(tmpOut).size() == 0)
+            return r.error.isEmpty() ? QStringLiteral("the PDF could not be locked") : QStringLiteral("the PDF could not be locked (%1)").arg(r.error);
+    }
     if (pdfStatus(tmpOut) != QLatin1String("protected")) // what was written must ask for the password
         return QStringLiteral("the PDF could not be locked");
     QFile::remove(out);
@@ -291,6 +306,15 @@ QString unlockPdf(const QString &pdf, const QString &out, const QString &passwor
     if (!tmp.isValid())
         return QStringLiteral("cannot make a work folder");
     const QString tmpOut = tmp.filePath(QStringLiteral("out.pdf"));
+    if (PdfEngine::canWrite()) {
+        bool wrong = false;
+        if (const QString err = PdfEngine::unlock(pdf, tmpOut, password, &wrong); !err.isEmpty() || pdfPageCount(tmpOut) < 1) {
+            QFile::remove(tmpOut);
+            return wrong || err.isEmpty() ? QStringLiteral("the password did not work") : err;
+        }
+        QFile::remove(out);
+        return QFile::copy(tmpOut, out) ? QString() : QStringLiteral("cannot write %1").arg(QFileInfo(out).fileName());
+    }
     const auto r = runWithArgFile(tmp, PdfSecurity::unlockArgs(password), pdf, tmpOut);
     if (r.failedToStart)
         return r.error;
@@ -346,6 +370,8 @@ QString extractArchive(const QString &file, const QString &outDir)
 
 int pdfPageCount(const QString &pdf)
 {
+    if (PdfEngine::canRead() || PdfEngine::canWrite())
+        return PdfEngine::pageCount(pdf);
     QByteArray info;
     if (!run(QStringLiteral("pdfinfo"), {pdf}, &info, 20000).isEmpty())
         return -1;
@@ -356,6 +382,8 @@ int pdfPageCount(const QString &pdf)
 
 QString splitPdf(const QString &pdf, const QString &outDir, const QString &baseName, QStringList *written)
 {
+    if (PdfEngine::canWrite())
+        return PdfEngine::split(pdf, outDir, baseName, written);
     const QString pattern = outDir + u'/' + baseName + QStringLiteral(" - page %d.pdf");
     if (const QString err = run(QStringLiteral("pdfseparate"), {pdf, pattern}); !err.isEmpty())
         return err;
@@ -370,6 +398,8 @@ QString extractPages(const QString &pdf, const QList<int> &pages, const QString 
 {
     if (pages.isEmpty())
         return QStringLiteral("no pages chosen");
+    if (PdfEngine::canWrite())
+        return PdfEngine::extract(pdf, pages, out);
     QTemporaryDir tmp;
     QStringList parts;
     for (int page : pages) {
@@ -389,7 +419,11 @@ QString recognizeText(const QString &file, bool isPdf, QString *text)
 {
     QStringList images{file};
     QTemporaryDir tmp;
-    if (isPdf) {
+    if (isPdf && PdfEngine::canRead()) {
+        images.clear();
+        if (const QString err = PdfEngine::renderPages(file, 300, QStringLiteral("png"), tmp.filePath(QStringLiteral("page")), 1, -1, &images); !err.isEmpty())
+            return err;
+    } else if (isPdf) {
         if (const QString err = run(QStringLiteral("pdftoppm"),
                                     {QStringLiteral("-r"), QStringLiteral("300"), QStringLiteral("-png"), file, tmp.filePath(QStringLiteral("page"))},
                                     nullptr, 300000);
@@ -529,7 +563,16 @@ QString convertFile(const QString &in, const QString &name, const QString &base,
     }
     if (kind == Kind::Pdf && ext == QLatin1String("txt")) {
         const QString out = reserve(stem + QStringLiteral(".txt"));
-        const QString err = run(QStringLiteral("pdftotext"), {QStringLiteral("-layout"), in, out});
+        QString err;
+        if (PdfEngine::canRead()) {
+            QString text;
+            err = PdfEngine::text(in, 1, -1, &text);
+            QFile f(out);
+            if (err.isEmpty() && (!f.open(QIODevice::WriteOnly) || f.write(text.toUtf8()) < 0))
+                err = QStringLiteral("cannot write %1").arg(QFileInfo(out).fileName());
+        } else {
+            err = run(QStringLiteral("pdftotext"), {QStringLiteral("-layout"), in, out});
+        }
         if (err.isEmpty()) done(out);
         return err;
     }
@@ -545,7 +588,13 @@ QString convertFile(const QString &in, const QString &name, const QString &base,
         const auto cleanup = qScopeGuard([&] { QDir(dir).removeRecursively(); });
         // a page with no text is a picture: the words are read with OCR and only they come over (no layout)
         QByteArray words;
-        run(QStringLiteral("pdftotext"), {in, QStringLiteral("-")}, &words, 120000);
+        if (PdfEngine::canRead()) {
+            QString text;
+            PdfEngine::text(in, 1, -1, &text);
+            words = text.toUtf8();
+        } else {
+            run(QStringLiteral("pdftotext"), {in, QStringLiteral("-")}, &words, 120000);
+        }
         QString source = in, filter = QStringLiteral("writer_pdf_import");
         if (QString::fromUtf8(words).simplified().size() < 20) {
             QString text;
@@ -584,8 +633,11 @@ QString convertFile(const QString &in, const QString &name, const QString &base,
             return QStringLiteral("the PDF has %1 pages; up to %2 are converted at once (extract the pages you need first)").arg(pages).arg(MaxPages);
         const QString dir = workDir + QStringLiteral("/render-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
         QDir().mkpath(dir);
-        if (const QString err = run(QStringLiteral("pdftoppm"), {QStringLiteral("-r"), QStringLiteral("150"), ext == QLatin1String("png") ? QStringLiteral("-png") : QStringLiteral("-jpeg"), in, dir + QStringLiteral("/p")}, nullptr, 600000);
-            !err.isEmpty())
+        if (PdfEngine::canRead()) {
+            if (const QString err = PdfEngine::renderPages(in, 150, ext, dir + QStringLiteral("/p"), 1, -1, nullptr); !err.isEmpty())
+                return err;
+        } else if (const QString err = run(QStringLiteral("pdftoppm"), {QStringLiteral("-r"), QStringLiteral("150"), ext == QLatin1String("png") ? QStringLiteral("-png") : QStringLiteral("-jpeg"), in, dir + QStringLiteral("/p")}, nullptr, 600000);
+                   !err.isEmpty())
             return err;
         const QStringList rendered = QDir(dir).entryList({QStringLiteral("p-*")}, QDir::Files, QDir::Name); // padded to the same width: name order is page order
         int page = 0;

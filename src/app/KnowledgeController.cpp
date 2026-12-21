@@ -1,5 +1,6 @@
 #include "audio/ModelUse.h"
 #include "KnowledgeController.h"
+#include "services/PdfEngine.h"
 
 #include "services/GlobalSearch.h"
 
@@ -48,10 +49,18 @@ bool isText(const QString &mime)
 // The passages of a PDF: its text page by page (one pdftotext for the whole file), headers and page numbers cleaned; scanned pages by OCR when asked.
 QList<Knowledge::Chunk> pdfChunks(const QString &path, bool ocr, const std::atomic_bool &cancel)
 {
-    const auto res = ProcessRunner::run(QStringLiteral("pdftotext"), {QStringLiteral("-layout"), path, QStringLiteral("-")}, 180000);
+    QString pdfText;
+    bool readOk = false;
+    if (PdfEngine::canRead()) { // inside the program: nothing to install
+        readOk = PdfEngine::text(path, 1, -1, &pdfText).isEmpty();
+    } else {
+        const auto res = ProcessRunner::run(QStringLiteral("pdftotext"), {QStringLiteral("-layout"), path, QStringLiteral("-")}, 180000);
+        readOk = res.ok;
+        pdfText = QString::fromUtf8(res.out);
+    }
     QList<Pdf::Page> pages;
-    if (res.ok) {
-        const QStringList raw = QString::fromUtf8(res.out).split(u'\f');
+    if (readOk) {
+        const QStringList raw = pdfText.split(u'\f');
         for (int i = 0; i < raw.size() && i < MaxPages; ++i) {
             if (i == raw.size() - 1 && raw[i].trimmed().isEmpty())
                 break; // pdftotext ends the last page with a form feed

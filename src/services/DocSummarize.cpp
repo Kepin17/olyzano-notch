@@ -1,4 +1,5 @@
 #include "DocSummarize.h"
+#include "services/PdfEngine.h"
 
 #include "DocTools.h"
 #include "OcrPacks.h"
@@ -246,6 +247,10 @@ int PdfPageSource::pageCount() { return DocTools::pdfPageCount(m_pdf); }
 
 QString PdfPageSource::textLayer(int page)
 {
+    if (PdfEngine::canRead()) {
+        QString text;
+        return PdfEngine::text(m_pdf, page, page, &text).isEmpty() ? text : QString();
+    }
     const auto res = ProcessRunner::run(QStringLiteral("pdftotext"), {QStringLiteral("-layout"), QStringLiteral("-f"), QString::number(page), QStringLiteral("-l"), QString::number(page), m_pdf, QStringLiteral("-")}, 60000);
     return res.ok ? QString::fromUtf8(res.out) : QString();
 }
@@ -265,6 +270,14 @@ QByteArray PdfPageSource::renderPage(int page, int dpi, QString *error)
 {
     QTemporaryDir tmp;
     const QString prefix = tmp.filePath(QStringLiteral("page"));
+    if (PdfEngine::canRead()) {
+        if (const QString err = PdfEngine::renderPage(m_pdf, page, dpi, prefix + QStringLiteral(".png")); !err.isEmpty()) {
+            *error = err;
+            return {};
+        }
+        QFile f(prefix + QStringLiteral(".png"));
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
     const auto render = ProcessRunner::run(QStringLiteral("pdftoppm"), {QStringLiteral("-r"), QString::number(dpi), QStringLiteral("-f"), QString::number(page), QStringLiteral("-l"), QString::number(page),
                                                                          QStringLiteral("-png"), QStringLiteral("-singlefile"), m_pdf, prefix}, 120000);
     if (!render.ok) {
@@ -280,7 +293,12 @@ QString PdfPageSource::recognize(int page, const QString &language, const std::a
     Q_UNUSED(cancel)
     QTemporaryDir tmp;
     const QString prefix = tmp.filePath(QStringLiteral("page"));
-    const auto render = ProcessRunner::run(QStringLiteral("pdftoppm"), {QStringLiteral("-r"), QStringLiteral("300"), QStringLiteral("-f"), QString::number(page), QStringLiteral("-l"), QString::number(page),
+    ProcessRunner::Result render;
+    if (PdfEngine::canRead()) {
+        const QString err = PdfEngine::renderPage(m_pdf, page, 300, prefix + QStringLiteral(".png"));
+        render.ok = err.isEmpty();
+        render.error = err;
+    } else render = ProcessRunner::run(QStringLiteral("pdftoppm"), {QStringLiteral("-r"), QStringLiteral("300"), QStringLiteral("-f"), QString::number(page), QStringLiteral("-l"), QString::number(page),
                                                                          QStringLiteral("-png"), QStringLiteral("-singlefile"), m_pdf, prefix}, 120000);
     if (!render.ok) {
         *error = render.error.isEmpty() ? QObject::tr("The page could not be drawn for reading") : render.error;

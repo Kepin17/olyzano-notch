@@ -1,4 +1,5 @@
 #include "TranslateController.h"
+#include "services/PdfEngine.h"
 
 #include "NotchController.h"
 #include "audio/AudioEngines.h"
@@ -215,8 +216,16 @@ void TranslateController::beginPdf(const QString &file, const QString &name, con
         QStringList warnings;
         QString md, html;
         const QString base = QFileInfo(name).completeBaseName();
-        const auto res = ProcessRunner::run(QStringLiteral("pdftotext"), {file, QStringLiteral("-")}, 180000);
-        QStringList raw = res.ok ? QString::fromUtf8(res.out).split(QLatin1Char('\f')) : QStringList();
+        QString pdfText;
+        bool readOk = false;
+        if (PdfEngine::canRead()) { // inside the program: nothing to install
+            readOk = PdfEngine::text(file, 1, -1, &pdfText).isEmpty();
+        } else {
+            const auto res = ProcessRunner::run(QStringLiteral("pdftotext"), {file, QStringLiteral("-")}, 180000);
+            readOk = res.ok;
+            pdfText = QString::fromUtf8(res.out);
+        }
+        QStringList raw = readOk ? pdfText.split(QLatin1Char('\f')) : QStringList();
         if (!raw.isEmpty() && raw.last().trimmed().isEmpty())
             raw.removeLast();
         if (raw.isEmpty())

@@ -14,7 +14,8 @@
 // an empty string on success, else a user-facing reason. Blocking: run them on a worker thread.
 // External programs: pdfunite / pdfseparate / pdfinfo / pdftoppm / pdftotext (poppler-utils), gs
 // (ghostscript), tesseract, soffice (LibreOffice, Office documents), ffmpeg (audio and video),
-// unzip / tar / 7z (archives). Images → PDF, image conversion and text → PDF use Qt only.
+// unzip / tar / 7z (archives). Images → PDF, image conversion and text → PDF use Qt only. Where the build has Qt PDF and qpdf
+// (PdfEngine), the poppler tools, password locking and lossless compression run inside the program instead.
 namespace DocTools {
 
 QString mergePdfs(const QStringList &pdfs, const QString &out);
