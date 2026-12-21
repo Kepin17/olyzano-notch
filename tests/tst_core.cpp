@@ -1235,11 +1235,11 @@ private slots:
         QVERIFY(mine[0].start > 3.3 && mine[0].end < 4.7);
         QVERIFY(mine[1].start > 5.3 && mine[1].end < 6.7);
         // headphones: nothing leaks, and the old behaviour stays
-        QVector<float> clean(rate * 6, 0.0001f), far(rate * 6, 0.0001f);
-        tone(far, 3, 5, 0.3f, 0.2);
+        QVector<float> clean(rate * 6, 0.0001f), farSide(rate * 6, 0.0001f);
+        tone(farSide, 3, 5, 0.3f, 0.2);
         tone(clean, 0, 2, 0.3f, 0.3);
-        QVERIFY(leakRatio(clean, far, rate) < 0.1);
-        QCOMPARE(micTurns(clean, far, rate, QStringLiteral("You")).size(), 1);
+        QVERIFY(leakRatio(clean, farSide, rate) < 0.1);
+        QCOMPARE(micTurns(clean, farSide, rate, QStringLiteral("You")).size(), 1);
         // the computer plays nothing at all: no leak to measure, the microphone alone decides
         QVector<float> silent(rate * 6, 0.0001f);
         QCOMPARE(leakRatio(clean, silent, rate), 0.0);
