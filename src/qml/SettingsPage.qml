@@ -695,7 +695,8 @@ RowLayout {
                     title: "In the notch"
                 SettingToggle {
                     title: "Charger & Bluetooth alerts"
-                    caption: "Olyzano Notch peeks out when you plug in, a device connects, or a battery runs low."
+                    caption: theme.onedesk ? "Olyzano Notch peeks out when you plug in or a device connects. The desktop warns about a low battery."
+                                           : "Olyzano Notch peeks out when you plug in, a device connects, or a battery runs low."
                     checked: notch.alerts
                     onToggled: notch.alerts = !notch.alerts
                 }
@@ -716,7 +717,8 @@ RowLayout {
 
                 SettingToggle {
                     title: "Phone calls & notifications"
-                    caption: "Through KDE Connect: incoming calls, your phone's notifications and a low phone battery show in the notch."
+                    caption: theme.onedesk ? "Through KDE Connect: incoming calls show in the notch. The desktop shows the phone's notifications; the notch plays their sound."
+                                           : "Through KDE Connect: incoming calls, your phone's notifications and a low phone battery show in the notch."
                     checked: activities.phoneAlerts
                     onToggled: activities.phoneAlerts = !activities.phoneAlerts
                 }
@@ -865,10 +867,11 @@ RowLayout {
                 SettingCard {
                     title: "Notifications from this computer"
                     SettingToggle {
-                        title: "Show them in the notch"
+                        title: theme.onedesk ? "Play a sound for them" : "Show them in the notch"
                         caption: desktopNotifications.enabled && !desktopNotifications.available
                                  ? (Qt.platform.os === "windows" ? "Not available on this Windows install: Windows doesn't let Olyzano Notch read notifications."
                                                                  : "Not available: the session bus doesn't allow watching notifications.")
+                                 : theme.onedesk ? "In the OneDesk look the desktop shows them, so the notch only plays the sound."
                                  : "Other apps' notifications show as \"Notification from <app> · <title>\", never the message itself."
                         checked: desktopNotifications.enabled
                         onToggled: desktopNotifications.enabled = !desktopNotifications.enabled
@@ -1103,7 +1106,11 @@ RowLayout {
                         title: "Show the app dock"
                         caption: "Pinned and running apps on an edge of the screen, like the macOS Dock."
                         checked: dock.enabled
-                        onToggled: dock.enabled = !dock.enabled
+                        onToggled: {
+                            dock.enabled = !dock.enabled
+                            if (!dock.enabled)
+                                monitors.followGeneralOff("dock") // a monitor set to "On" kept showing it: off means off
+                        }
                     }
                     SettingToggle {
                         visible: dock.enabled
@@ -1320,7 +1327,11 @@ RowLayout {
                         title: "Show the status bar"
                         caption: "A glass strip along the top edge of every screen: the app in front, the clock and the status icons. The middle stays free for the notch."
                         checked: topbar.enabled
-                        onToggled: topbar.enabled = !topbar.enabled
+                        onToggled: {
+                            topbar.enabled = !topbar.enabled
+                            if (!topbar.enabled)
+                                monitors.followGeneralOff("bar") // off means off, as for the dock
+                        }
                     }
                     ColumnLayout {
                         visible: topbar.enabled

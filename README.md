@@ -219,7 +219,8 @@ Controls that a platform cannot offer are hidden or greyed out.
 ### The shelf
 
 - **Open:** rest the mouse on the top-centre edge (a small black line marks the spot), or drag files there. It closes
-  when the mouse leaves; **Pin** keeps it open; **Esc** closes it.
+  when the mouse leaves; **Pin** keeps it open; **Esc** closes it. Going to a smaller page keeps the size of
+  the card until it closes, so the card never slips away from under the mouse.
 - **How it sits on the screen** (*Settings → General*): **Hidden** (only the line), **Capsule** (a small black capsule
   always shown, like a Dynamic Island; point at it to open), **Widget · Beta** (a floating rounded card you drag
   anywhere, with the same content; it snaps to the screen edges and the middle line, remembers its place on each
@@ -296,7 +297,8 @@ Right-click → **Tools…** (or **Tools** while selecting). New files appear ne
 - **PDF:** merge in the order you picked, images → PDF (one A4 page per image), compress at **low / medium / max**
   (best quality → smallest file), split into pages, extract pages ("1-3, 5, 8-").
 - **Convert to** (a submenu that lists only what the selected files can become; a format whose program is missing is greyed with its name):
-  - Images and SVG: PNG, JPG, WebP, BMP, TIFF, ICO, PDF (Qt, nothing to install).
+  - Images and SVG: PNG, JPG, WebP, BMP, TIFF, ICO, PDF (Qt, nothing to install). Several images to PDF
+    make one PDF, a page per image in the order you picked them.
   - PDF: PNG or JPG, one per page (up to 200 pages), or text (Poppler).
   - Text, Markdown, HTML, CSV: PDF (Qt).
   - Word, Excel, PowerPoint, OpenDocument, RTF: PDF and the other office formats (needs LibreOffice).
@@ -310,9 +312,16 @@ Right-click → **Tools…** (or **Tools** while selecting). New files appear ne
 
 ### Appearance and settings (⚙)
 
-- **Theme:** eight looks, each in Dark, Light or Follow system: **Classic** (follows your KDE accent colour),
+- **Theme:** several looks, each in Dark, Light or Follow system: **Classic** (follows your KDE accent colour),
   **Washi 和紙** (sumi ink / washi paper, a vermilion accent, serif headings), **Frost**, **Ocean**, **Forest**,
-  **Sunset**, **Lavender** and **Mocha**. Pick one from the swatches in *Settings → Appearance*.
+  **Sunset**, **Lavender**, **Mocha** and more. Pick one from the swatches in *Settings → Appearance*.
+- **OneDesk** look: made for the OneDesk Plasma theme, with its colours and your KDE accent. It also changes the layout.
+  The capsule floats just below the top edge and shows the next task, or how many files are on the shelf (the clock and
+  battery are left to the OneDesk panel). The open panel has the search and **+** (files, note, category) on top and a
+  small dock of pages at the bottom. **More** holds the other pages, Recently removed, Clear all, Keep open and Settings.
+  Each event is announced once: app and phone notifications, missed calls and low batteries are left to the desktop's
+  popups, and the notch keeps the charger, Bluetooth, music, a ringing phone, timers and tasks.
+  Only a ringing phone is in both, because KDE Connect has a popup of its own for it.
 - **Voice assistant** (*Settings → General*, off by default): press the microphone in the notch and say a command;
   it works **offline**. The words are recognised on your computer by [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
   (MIT) with a model you download once from Settings (*Base* 148 MB, or *Tiny* 78 MB); the microphone is on only
@@ -331,7 +340,8 @@ Right-click → **Tools…** (or **Tools** while selecting). New files appear ne
 
 ## The app dock
 
-A dock of its own on the **bottom, left or right** edge of every monitor (*Settings → Dock*).
+A dock of its own on the **bottom, left or right** edge of every monitor (*Settings → Dock*). Switching it off there
+switches it off on every monitor. Afterwards one monitor can still have it: *Settings → Monitors → Dock → On*.
 
 - **Shows** your pinned apps, a divider, the other running apps (a dot under them; the app in front gets a longer
   accent pill), then the **Trash**. It hides past the screen edge and comes back when the pointer touches it, and

@@ -68,7 +68,7 @@ Item {
         radius: theme.radiusMd
         color: tile.selected ? Qt.alpha(theme.accent, 0.12) : hover.hovered ? theme.hoverFill : "transparent"
         border.width: 1
-        border.color: tile.selected ? Qt.alpha(theme.accent, 0.55) : theme.washi ? theme.outline : theme.hairline
+        border.color: tile.selected ? Qt.alpha(theme.accent, 0.55) : theme.onedesk ? "transparent" : theme.washi ? theme.outline : theme.hairline
         Behavior on color { enabled: activities.animations; ColorAnimation { duration: 120 } }
         Behavior on anchors.topMargin { enabled: activities.animations; NumberAnimation { duration: 120 } }
         Behavior on anchors.bottomMargin { enabled: activities.animations; NumberAnimation { duration: 120 } }
@@ -93,18 +93,18 @@ Item {
         width: 64
         height: 64
         radius: theme.radiusMd
-        color: theme.surface
-        border.width: 1
+        color: theme.onedesk ? "transparent" : theme.surface
+        border.width: theme.onedesk ? 0 : 1
         border.color: tile.selected ? Qt.alpha(theme.accent, 0.55) : theme.washi ? theme.outline : theme.hairline
 
         Image {
             id: icon
             anchors.centerIn: parent
-            width: 40
-            height: 40
+            width: theme.onedesk ? 54 : 40
+            height: width
             visible: !tile.showThumbnail
             source: "image://mime/" + tile.iconName
-            sourceSize: Qt.size(80, 80)
+            sourceSize: theme.onedesk ? Qt.size(108, 108) : Qt.size(80, 80)
             opacity: tile.available ? 1 : 0.45
         }
 

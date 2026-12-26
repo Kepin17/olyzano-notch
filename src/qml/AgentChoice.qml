@@ -4,6 +4,7 @@ import QtQuick.Layouts
 
 ComboBox {
     id: choice
+    property bool quiet: false // no fill until the pointer is on it
     implicitHeight: theme.controlHeight
     leftPadding: 12
     rightPadding: 28
@@ -14,6 +15,7 @@ ComboBox {
         color: choice.enabled ? theme.text : theme.textFaint
         font: choice.font
         elide: Text.ElideRight
+        horizontalAlignment: choice.quiet ? Text.AlignRight : Text.AlignLeft
         verticalAlignment: Text.AlignVCenter
     }
     indicator: Text {
@@ -24,7 +26,7 @@ ComboBox {
     }
     background: Rectangle {
         radius: theme.radiusSm
-        color: choice.hovered ? theme.surfaceHover : theme.surface
+        color: choice.hovered ? theme.surfaceHover : choice.quiet ? "transparent" : theme.surface
         border.width: choice.activeFocus || theme.washi ? 1 : 0
         border.color: choice.activeFocus ? theme.accent : theme.outline
     }

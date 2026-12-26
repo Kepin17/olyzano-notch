@@ -19,6 +19,7 @@ class Theme : public QObject
     Q_PROPERTY(QString style READ style WRITE setStyle NOTIFY paletteChanged)
     Q_PROPERTY(QVariantList styles READ styles CONSTANT) // {id, name, caption, accent, surface, island} for Settings
     Q_PROPERTY(bool washi READ washi NOTIFY metricsChanged)
+    Q_PROPERTY(bool onedesk READ onedesk NOTIFY metricsChanged) // the OneDesk look also has its own layout (Main.qml)
     Q_PROPERTY(QColor success READ success NOTIFY paletteChanged)
     Q_PROPERTY(QColor danger READ danger NOTIFY paletteChanged)
     Q_PROPERTY(QColor warn READ warn NOTIFY paletteChanged)
@@ -71,6 +72,7 @@ public:
     QString style() const { return m_style; }
     void setStyle(const QString &style);
     bool washi() const { return m_style == QLatin1String("washi"); }
+    bool onedesk() const { return m_style == QLatin1String("onedesk"); }
     bool dark() const;
     QColor accent() const;
     QColor systemAccent() const { return m_accent; }
@@ -114,7 +116,7 @@ public:
     double glassRim() const { return m_glass ? GlassModel::rimTop(m_glassStrength, dark()) : 0.0; }
     // Glass on: opacity of the island and of the surfaces on it (GlassModel.h); the blur behind is the system's, when there is one.
     void setGlass(bool on, int strength, bool blur);
-    QColor accentText() const { return dark() ? accent() : accent().darker(165); }
+    QColor accentText() const { return dark() ? (onedesk() ? accent().lighter(150) : accent()) : accent().darker(165); }
     QColor hoverFill() const { return withAlpha(dark() ? QColor(255, 255, 255) : QColor(0, 0, 0), dark() ? 0.07 : 0.06); }
     QColor pressFill() const { return withAlpha(dark() ? QColor(255, 255, 255) : QColor(0, 0, 0), dark() ? 0.12 : 0.10); }
     QColor hairline() const { return withAlpha(dark() ? QColor(255, 255, 255) : QColor(0, 0, 0), 0.05); } // quiet: surfaces are told apart by their fill, the line is only a hint

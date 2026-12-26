@@ -65,7 +65,7 @@ ColumnLayout {
         Layout.fillHeight: true
         // a long chat wants room: as tall as the notch window allows (the header takes about 160 px of it; below that the input
         // would be cut off), the layout would otherwise shrink it to its content. The window grows while this tab is open (Main.qml)
-        Layout.preferredHeight: Math.max(300, shell.height - 160)
+        Layout.preferredHeight: Math.max(300, shell.height - 160 - shell.navExtra)
         active: dev.tab === "agent"
         sourceComponent: AgentTab { shell: dev.shell }
     }

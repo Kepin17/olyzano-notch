@@ -15,29 +15,50 @@ Window {
     title: "Olyzano Notch"
 
     // Dev → Agent is a chat and wants the height: on Wayland (layer shell) the window grows to nearly the screen's height while
-    // that tab is open, and goes back to 620 once the panel has closed or left it. The panel sizes itself from this window's
-    // height, so if the compositor keeps the old size the panel simply stays as it was. Windows and X11 keep 620.
-    readonly property bool tallPanel: mode === "open" && page === "dev" && !!devPageLoader.item && devPageLoader.item.tab === "agent"
+    // that tab is open, and goes back to baseH once the panel has closed or left it. The panel sizes itself from this window's
+    // height, so if the compositor keeps the old size the panel simply stays as it was. Windows and X11 keep baseH.
+    // It also stays grown while the card keeps that height for the next page (floorH below).
+    readonly property bool tallPanel: mode === "open" && (floorH > baseH - floatTop || (page === "dev" && !!devPageLoader.item && devPageLoader.item.tab === "agent"))
                                       && desktop.layerShell && !geoWidget
-    property int windowH: 620
+    property int windowH: baseH
     onTallPanelChanged: {
-        if (tallPanel) { shrinkWindow.stop(); windowH = Math.max(620, Math.min(Math.round(desktop.screenSize(root).height) - 80, 900)) }
+        if (tallPanel) { shrinkWindow.stop(); windowH = Math.max(baseH, Math.min(Math.round(desktop.screenSize(root).height) - 80, 900)) }
         else shrinkWindow.restart()
     }
     onHeightChanged: updateMask()
-    Timer { id: shrinkWindow; interval: 600; onTriggered: if (!root.tallPanel) root.windowH = 620 }
+    Timer { id: shrinkWindow; interval: 600; onTriggered: if (!root.tallPanel) root.windowH = root.baseH }
 
     readonly property color accent: theme.accent
     readonly property color textPrimary: theme.text
     readonly property color textSecondary: theme.textDim
     readonly property int openWidth: 560
+    // ---- OneDesk look (theme.onedesk) ----
+    // The capsule floats below the edge and grows into a card. In it: search and Add on top, the page, and a dock of pages
+    // (IslandNav) at the bottom; the rest is in More. The other looks are not touched by any of this.
+    readonly property int floatTop: theme.onedesk && !geoWidget ? 8 : 0
+    readonly property int baseH: theme.onedesk ? 710 : 620 // room for the dock and the gap above
+    readonly property int navExtra: theme.onedesk ? 36 : 0 // what the dock and the gap take more than the row of pages does (for pages sized by the window)
+    onBaseHChanged: if (!tallPanel) windowH = baseH
+    // The pages that can be switched between (Settings, a preview or a note have a Back button instead).
+    readonly property bool navShown: !selecting && ["shelf", "music", "timer", "tasks", "color", "clipboard", "audio", "docs", "assistant", "camera", "dev"].includes(page)
+    readonly property bool searchOnTop: theme.onedesk && page === "shelf" && !selecting && !inCloud && !lockedClosed
     // The Music page with lyrics is split in two (player left, words right): wider, so each half has room.
     readonly property bool lyricsSplit: page === "music" && lyrics.enabled && media.active
     // Database tab in Dev needs room for Databases | Tables | values grid side by side.
     property bool devWide: false
     // The panel is as wide as its page needs, and never narrower than the row of section buttons (Files, Music, Timer, Tasks,
     // Color, Sharing, Lyrics, Note, Add): with every button there, it grows (up to the window) instead of cutting them off.
-    readonly property int panelWidth: Math.max(lyricsSplit ? 780 : page === "settings" ? 720 : page === "dev" ? (devWide ? 980 : 720) : page === "tasks" ? 620 : page === "audio" || page === "docs" || page === "assistant" ? 760 : openWidth,
+    // Pages differ in size. Going to a smaller one used to pull the card away from under the pointer, and Notch closed. So while
+    // it is open a change of page never makes the card smaller: it keeps the size it had as a floor, until it closes.
+    property int floorW: 0
+    property int floorH: 0
+    function keepSize() {
+        if (Qt.application.arguments.indexOf("--ui-check") >= 0)
+            return // the check measures every page at its own size
+        floorW = Math.max(floorW, Math.min(Math.round(island.width), width - 20))
+        floorH = Math.max(floorH, Math.min(Math.round(island.height), height - floatTop))
+    }
+    readonly property int panelWidth: Math.max(floorW, lyricsSplit ? 780 : page === "settings" ? 720 : page === "dev" ? (devWide ? 980 : 720) : page === "tasks" ? 620 : page === "audio" || page === "docs" || page === "assistant" ? 760 : openWidth,
                                                Math.min(width - 20, Math.max(actionBarLoader.item && actionBarLoader.item.visible ? Math.ceil(actionBarLoader.item.implicitWidth) + 44 : 0,
                                                                               Math.ceil(headerRow.implicitWidth) + 36)))
 
@@ -65,7 +86,8 @@ Window {
 
     // ---- Room at the top: other windows keep clear of the capsule (Settings → General) ----
     readonly property int barReservePx: (screenOptions.bar === 1 || (screenOptions.bar !== 2 && topbar.enabled)) && topbar.behavior === "always" && topbar.reserve && !gaming.active ? topbar.height : 0 // over a full-screen app nothing is kept free: the windows go back to their own places
-    function applyReserve() { desktop.reserve(root, capsuleMode, activities.reserveSpace && !gaming.active, capsuleScale, barReservePx) }
+    function applyReserve() { desktop.reserve(root, capsuleMode, activities.reserveSpace && !gaming.active, capsuleScale, barReservePx - (capsuleMode === "capsule" ? floatTop : 0)) } // the gap above a floating capsule is kept free too
+    onFloatTopChanged: { applyReserve(); updateMask() }
     Connections { target: activities; function onSettingsChanged() { root.applyReserve() } }
     Connections { target: topbar; function onChanged() { root.applyReserve() } }
     onScreenOptionsChanged: applyReserve()
@@ -82,7 +104,7 @@ Window {
     // "Pill" capsule shape (Settings -> Appearance): the capsule is a fully rounded pill instead of the notch with concave
     // shoulders. It sits exactly where the notch does (on the top edge, same size), so the strip kept free for it and the
     // windows below are the same for both. The card of Widget mode is already round and floating, so it keeps its own look.
-    readonly property bool pillLook: activities.capsuleLook === "pill" && !geoWidget
+    readonly property bool pillLook: (activities.capsuleLook === "pill" || theme.onedesk) && !geoWidget
     // How big the island is drawn: the capsule by its size setting, the open panel by "Interface size" (and never wider than the
     // screen when enlarged).
     // The spring damping, as the Bounce setting wants it (Settings -> Appearance): Off lifts every spring to no overshoot.
@@ -281,7 +303,7 @@ Window {
     // Dropdowns (AgentChoice) report here while their list is open: it hangs below the island, so without it the panel closes
     // when the pointer reaches the list and the part outside the island's shape is click-through.
     property int choicesOpen: 0
-    readonly property bool anyMenu: choicesOpen > 0 || menu.visible || sendMenu.visible || assignMenu.visible || categoryMenu.visible || cloudMenu.visible
+    readonly property bool anyMenu: choicesOpen > 0 || menu.visible || sendMenu.visible || assignMenu.visible || categoryMenu.visible || cloudMenu.visible || addMenu.visible || moreMenu.visible
                                     || toolsMenu.visible || extractPopup.visible || (settingsLoader.item !== null && settingsLoader.item.overlayOpen)
                                     || quickLookCard.visible || vaultPopup.visible || confirmDelete.visible || confirmClear.visible
                                     || (shareLoader.item !== null && shareLoader.item.visible) || incomingPopup.visible
@@ -836,7 +858,13 @@ Window {
                 pushToast(Object.assign({ art: "" }, demo[k]), 30000)
     }
 
+    // In the OneDesk look the desktop's own popups announce these (with their text, buttons and history), so the notch does not say
+    // them a second time. It keeps what is live or its own: charger, Bluetooth, music, a ringing phone, timers, tasks.
+    // ("call" is only the missed call here; a ringing one goes through callTimer.)
+    readonly property var deskTells: theme.onedesk ? ["desktop", "phone", "call", "lowbattery"] : []
     function showToast(kind, title, detail, icon, ms) {
+        if (deskTells.includes(kind))
+            return
         if (root.open) {
             root.infoText = title + (detail ? " · " + detail : "")
             infoTimer.restart()
@@ -926,7 +954,7 @@ Window {
     Connections {
         target: systemEvents
         function onAlert(kind, title, detail, icon, level) {
-            if (!notch.alerts)
+            if (!notch.alerts || root.deskTells.includes(kind))
                 return
             root.pushToast({ kind: kind, title: title, detail: detail, icon: icon, art: "", level: level }, kind === "lowbattery" ? 5000 : 3200) // warnings stay a little longer
         }
@@ -959,6 +987,7 @@ Window {
         if (open)
             return
         page = "shelf"
+        floorW = floorH = 0 // the next opening starts at the size of its own page
         editingCategory = ""
         clearSelection()
         vaultLockTimer.restart()
@@ -1031,7 +1060,7 @@ Window {
                 desktop.setInputRegion(root, live)
             }
         } else if (mode === "hidden" || (mode === "idle" && capsuleMode !== "capsule")) { // the idle clock is see-through for clicks; the top edge opens Notch (the capsule itself can be pointed at)
-            live = Qt.rect(edge.x, 0, edge.width, edge.height)
+            live = Qt.rect(edge.x, 0, edge.width, 3)
             desktop.setInputRegion(root, live)
         } else {
             // Covers where the island is going, not where it is this frame: a native mask change per animation
@@ -1040,7 +1069,7 @@ Window {
             const slack = maskSettle.running ? 24 : 0
             const k = root.mode === "idle" || root.mode === "open" ? root.islandK : 1
             const w = Math.max(island.width, island.targetWidth) * k + 2 * slack
-            const h = Math.max(island.height, island.targetHeight, edge.height) * k + slack
+            const h = Math.max(island.height, island.targetHeight, edge.height) * k + slack + floatTop
             live = Qt.rect((width - w) / 2, 0, w, h)
             desktop.setInputRegion(root, live)
         }
@@ -1375,6 +1404,8 @@ Window {
     }
 
     onPageChanged: {
+        if (open)
+            keepSize()
         memtune.setContext(page)
         if (page === "note") {
             // (the loader's own `active: page === "note"` loads it: assigning `active` here broke that binding, and the Note page then stayed in the panel, keeping it tall)
@@ -1410,14 +1441,15 @@ Window {
         // Widget mode: inside the window by its drawn (scaled) size with a 2 px margin (WidgetModel::WinMargin), so the edge line is
         // never cut off at the bottom or the sides, and a growing panel at the bottom grows upward from the bottom edge.
         x: root.geoWidget ? Math.max(width * scale / 2, Math.min(root.width - width * scale / 2 - 2, root.widgetCx - root.winRect.x)) - width / 2 : (root.width - width) / 2
-        y: root.geoWidget ? Math.max(0, Math.min(root.height - height * scale - 2, root.widgetY - root.winRect.y)) : 0
+        y: root.geoWidget ? Math.max(0, Math.min(root.height - height * scale - 2, root.widgetY - root.winRect.y)) : root.floatTop
         // Where the island is heading; width and height follow it with the springs below.
         readonly property real targetWidth: root.mode === "open" ? root.panelWidth : root.mode === "search" ? 560 : root.mode === "prompt" ? 440 : root.mode === "toast" ? 400
              : root.mode === "peek" ? (root.live && root.live.kind === "share" ? 400 : root.live && root.live.kind !== "copy" ? 320 : root.live && root.live.cancellable ? 380 : 230)
              : root.mode === "idle" ? (root.musicShown ? root.capWidth
+                                       : theme.onedesk ? Math.max(270, Math.min(360, root.idleNeed + 2 * (shoulder + 14)))
                                        : root.infoShown ? (root.taskRadarCount > 1 ? 460 : 390) // room for the 3-deadline ticker
                                        : Math.max(systemEvents.batteryLevel >= 0 ? 230 : 180, root.idleNeed + 2 * (shoulder + 14) + 8)) : 150 // the cat, "⚡", the microphone and the camera need their room: it was cut off while charging
-        readonly property real targetHeight: root.mode === "open" ? Math.max(panel.implicitHeight + (root.dragOver ? 8 : 0), root.shareNeed)
+        readonly property real targetHeight: root.mode === "open" ? Math.max(root.floorH, panel.implicitHeight + (root.dragOver ? 8 : 0), root.shareNeed)
               : root.mode === "search" ? (searchPanelLoader.item ? searchPanelLoader.item.wantedHeight : 0) : root.mode === "prompt" ? 92 : root.mode === "toast" ? 56 : root.mode === "peek" ? 36 : root.mode === "idle" ? 48 : 0
         width: targetWidth
         height: targetHeight
@@ -1567,7 +1599,7 @@ Window {
         // Liquid silhouette: flat top fused to the screen edge, concave shoulders, round bottom.
         // The pill and the Widget card are plain rounded shapes, with no shadow; the notch is the silhouette below.
         readonly property bool roundShape: root.geoWidget || root.pillLook
-        readonly property real roundRadius: root.pillLook ? Math.min(28 * theme.cornerScale, Math.max(0, height) / 2) : Math.min(20 * theme.cornerScale, Math.max(0, height) / 2)
+        readonly property real roundRadius: root.pillLook ? Math.min((theme.onedesk ? 24 : 28) * theme.cornerScale, Math.max(0, height) / 2) : Math.min(20 * theme.cornerScale, Math.max(0, height) / 2)
         // The edge of the capsule and the card: the system accent (Windows / KDE) if chosen in Settings, else the pill's soft
         // outline or the look's own outline.
         readonly property color edgeColor: root.dragOver ? root.accent
@@ -1577,7 +1609,7 @@ Window {
             anchors.fill: parent
             visible: island.roundShape && island.height > 0.5
             radius: island.roundRadius
-            color: root.pillLook && theme.dark && !theme.glass ? "#0a0a0a" : theme.island
+            color: root.pillLook && theme.dark && !theme.glass && !theme.onedesk ? "#0a0a0a" : theme.island
             border.width: 1
             border.color: island.edgeColor
         }
@@ -1965,13 +1997,32 @@ Window {
                 lively: activities.animations && idleRow.visible && !memtune.running
             }
             Text {
+                visible: !theme.onedesk // its panel has the clock and the battery already
                 text: Qt.formatTime(root.idleNow, Qt.locale().timeFormat(Locale.ShortFormat))
                 color: activities.clockAccent ? theme.accent : root.textPrimary
                 font.pixelSize: 12
                 font.weight: Font.DemiBold
             }
+            Text { // OneDesk: the next task or prayer, and when; else what is on the shelf
+                visible: theme.onedesk
+                Layout.fillWidth: true
+                text: root.showPrayer ? prayer.nextName : root.taskShown ? tasks.nextTitle
+                    : notch.count === 0 ? "Drop files here" : notch.count + (notch.count === 1 ? " file" : " files")
+                textFormat: Text.PlainText
+                color: root.infoShown ? root.textPrimary : root.textSecondary
+                font.pixelSize: 13
+                font.weight: root.infoShown ? Font.DemiBold : Font.Normal
+                elide: Text.ElideRight
+            }
+            Text {
+                visible: theme.onedesk && root.infoShown
+                text: root.showPrayer ? prayer.nextTime : tasks.nextRemaining
+                color: !root.showPrayer && (tasks.nextState === "overdue" || tasks.nextState === "critical") ? theme.danger : theme.accentText
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+            }
             Text { // the next tasks as a one-line radar (up to 3), or the next prayer
-                visible: root.infoShown
+                visible: root.infoShown && !theme.onedesk
                 Layout.fillWidth: true
                 Layout.leftMargin: 6
                 text: {
@@ -1988,7 +2039,7 @@ Window {
                 font.pixelSize: 11
                 elide: Text.ElideRight
             }
-            Item { Layout.fillWidth: true; visible: !root.infoShown }
+            Item { Layout.fillWidth: true; visible: !root.infoShown && !theme.onedesk }
             DiscordBadge { Layout.alignment: Qt.AlignVCenter }
             // Microphone: orange while recording, red and struck through while muted.
             LineIcon {
@@ -2007,7 +2058,7 @@ Window {
             }
             // Battery
             Item {
-                visible: systemEvents.batteryLevel >= 0
+                visible: systemEvents.batteryLevel >= 0 && !theme.onedesk
                 implicitWidth: 22
                 implicitHeight: 11
                 Rectangle {
@@ -2029,7 +2080,7 @@ Window {
                 Rectangle { x: 20.5; y: 3.5; width: 1.5; height: 4; radius: 0.75; color: root.textSecondary }
             }
             Text {
-                visible: systemEvents.batteryLevel >= 0
+                visible: systemEvents.batteryLevel >= 0 && !theme.onedesk
                 text: (systemEvents.batteryCharging ? "⚡" : "") + systemEvents.batteryLevel + "%"
                 color: root.textSecondary
                 font.pixelSize: 11
@@ -2239,9 +2290,9 @@ Window {
                 RowLayout {
                     id: headerRow
                     Layout.fillWidth: true
-                    Layout.topMargin: 12
-                    Layout.leftMargin: root.page === "shelf" ? 14 : 8
-                    Layout.rightMargin: 12
+                    Layout.topMargin: theme.onedesk ? 14 : 12
+                    Layout.leftMargin: root.searchOnTop ? 8 : root.page === "shelf" ? 14 : 8
+                    Layout.rightMargin: root.searchOnTop ? 8 : 12
                     spacing: 8
 
                     // Widget mode: the open panel is moved by its title bar too (the buttons keep their clicks).
@@ -2261,8 +2312,44 @@ Window {
                         Accessible.name: "Back"
                         onClicked: root.page = "shelf"
                     }
+                    ShelfSearch {
+                        id: topSearch
+                        visible: root.searchOnTop
+                        Layout.fillWidth: true
+                        implicitHeight: 40
+                        leftPadding: 38
+                        font.pixelSize: 13
+                        placeholderText: "Search files and notes"
+                        onLeave: island.forceActiveFocus()
+                        LineIcon { x: 13; anchors.verticalCenter: parent.verticalCenter; glyph: "search"; color: theme.textDim }
+                    }
+                    IconButton {
+                        visible: root.searchOnTop && topSearch.text.trim() !== ""
+                        enabled: !knowledge.smartBusy
+                        implicitWidth: 40
+                        implicitHeight: 40
+                        iconName: "ai"
+                        Accessible.name: "Smart search: describe what you are looking for in a sentence"
+                        onClicked: knowledge.smartSearch(topSearch.text)
+                    }
+                    AbstractButton { // files, a note or a category
+                        id: addButton
+                        visible: root.searchOnTop
+                        implicitWidth: 40
+                        implicitHeight: 40
+                        Accessible.name: "Add"
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        onClicked: addMenu.popup(addButton, addButton.width - addMenu.width, addButton.height + 6)
+                        background: Rectangle {
+                            radius: theme.radiusSm
+                            color: addButton.down ? Qt.darker(root.accent, 1.2) : addButton.hovered ? Qt.darker(root.accent, 1.08) : root.accent
+                            border.width: addButton.visualFocus ? 2 : 0
+                            border.color: theme.text
+                        }
+                        contentItem: Item { LineIcon { anchors.centerIn: parent; glyph: "plus"; sourceSize: Qt.size(18, 18); color: theme.onColor(root.accent) } }
+                    }
                     Mascot {
-                        visible: root.mascotOn && !root.selecting
+                        visible: root.mascotOn && !root.selecting && !root.searchOnTop
                         Layout.alignment: Qt.AlignVCenter
                         Layout.preferredWidth: 24
                         Layout.preferredHeight: 24
@@ -2272,6 +2359,7 @@ Window {
                         lively: activities.animations && root.mode === "open" && !memtune.running
                     }
                     Text {
+                        visible: !root.searchOnTop
                         Layout.maximumWidth: 300
                         text: root.selecting ? root.selection.length + " selected"
                             : root.page === "settings" ? "Settings" : root.page === "preview" ? root.preview.name
@@ -2291,7 +2379,7 @@ Window {
                         font.pixelSize: 11
                     }
                     Rectangle {
-                        visible: root.page === "shelf" && !root.selecting
+                        visible: root.page === "shelf" && !root.selecting && !root.searchOnTop
                         implicitWidth: Math.max(20, countLabel.implicitWidth + 12)
                         implicitHeight: 20
                         radius: theme.washi ? 3 : 10 // washi: a small vermilion hanko seal
@@ -2306,7 +2394,7 @@ Window {
                             font.weight: Font.Medium
                         }
                     }
-                    Item { Layout.fillWidth: true }
+                    Item { Layout.fillWidth: true; visible: !root.searchOnTop }
                     PulseDot { visible: root.page === "shelf" && (notch.copying > 0 || notch.batchLabel !== "") }
                     PillButton {
                         visible: root.page === "preview"
@@ -2382,7 +2470,7 @@ Window {
                     // Recently removed: a header button (with count) rather than a chip at the far end.
                     IconButton {
                         id: trashButton
-                        visible: root.page === "shelf" && !root.selecting && (notch.removedCount > 0 || root.inRemoved)
+                        visible: root.page === "shelf" && !root.selecting && !theme.onedesk && (notch.removedCount > 0 || root.inRemoved)
                         iconName: "trash"
                         checked: root.inRemoved
                         Accessible.name: "Recently removed"
@@ -2427,13 +2515,13 @@ Window {
                         onClicked: assistant.start()
                     }
                     IconButton {
-                        visible: (root.page === "shelf" || root.page === "music" || root.page === "timer" || root.page === "tasks" || root.page === "color" || root.page === "clipboard" || root.page === "audio" || root.page === "docs" || root.page === "assistant" || root.page === "camera" || root.page === "dev") && !root.selecting
+                        visible: root.navShown && !theme.onedesk
                         iconName: "gear"
                         Accessible.name: "Settings"
                         onClicked: root.page = "settings"
                     }
                     PillButton {
-                        visible: !root.selecting && root.capsuleMode !== "open" // room for the selection actions
+                        visible: !root.selecting && !theme.onedesk && root.capsuleMode !== "open" // room for the selection actions
                         text: root.pinned ? "Pinned" : "Pin"
                         checked: root.pinned
                         onClicked: root.pinned = !root.pinned
@@ -2446,7 +2534,7 @@ Window {
                 Loader {
                     id: actionBarLoader
                     visible: active
-                    active: !root.selecting && (root.page === "shelf" || root.page === "music" || root.page === "timer" || root.page === "tasks" || root.page === "color" || root.page === "clipboard" || root.page === "audio" || root.page === "docs" || root.page === "assistant" || root.page === "camera" || root.page === "dev")
+                    active: root.navShown && !theme.onedesk
                     Layout.fillWidth: true
                     Layout.leftMargin: 12
                     Layout.rightMargin: 12
@@ -2689,59 +2777,35 @@ Window {
                         Keys.onEscapePressed: root.editingCategory = ""
                     }
                     IconButton {
-                        visible: root.editingCategory === ""
+                        visible: root.editingCategory === "" && !theme.onedesk // OneDesk: in the Add menu
                         iconName: "plus"
                         Accessible.name: "New category"
                         onClicked: root.beginCategoryEdit("new", "", [])
+                    }
+                    AgentChoice {
+                        visible: root.searchOnTop
+                        quiet: true
+                        Layout.preferredWidth: 96
+                        implicitHeight: 28
+                        font.pixelSize: 12
+                        model: ["Date", "Name", "Size", "Type", "Expiring"]
+                        currentIndex: ["date", "name", "size", "type", "expiring"].indexOf(notch.sortMode)
+                        onActivated: notch.sortMode = ["date", "name", "size", "type", "expiring"][currentIndex]
                     }
 
                 }
 
                 RowLayout {
-                    visible: root.page === "shelf" && !root.inCloud && !root.lockedClosed && !root.selecting
+                    visible: root.page === "shelf" && !theme.onedesk && !root.inCloud && !root.lockedClosed && !root.selecting
                              && (notch.count > 0 || notch.categories.length > 0 || root.inRemoved)
                     Layout.fillWidth: true
                     Layout.leftMargin: 8
                     Layout.rightMargin: 8
                     spacing: 8
-                    TextField {
+                    ShelfSearch {
                         id: shelfSearch
                         Layout.fillWidth: true
-                        implicitHeight: 30
-                        leftPadding: 12
-                        rightPadding: 12
-                        placeholderText: "Search files"
-                        placeholderTextColor: theme.placeholder
-                        color: root.textPrimary
-                        selectionColor: root.accent
-                        font.pixelSize: 12
-                        text: notch.filter
-                        // Debounced: the shelf is filtered once the typing pauses, not on every key.
-                        onTextEdited: { if (notch.smartActive) knowledge.clearSmart(); text === "" ? applyFilter() : filterDebounce.restart() }
-                        Keys.onPressed: (e) => { if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && (e.modifiers & Qt.ControlModifier) && text.trim() !== "") { knowledge.smartSearch(text); e.accepted = true } }
-                        function applyFilter() {
-                            filterDebounce.stop()
-                            notch.filter = text
-                        }
-                        Timer {
-                            id: filterDebounce
-                            interval: 250
-                            onTriggered: parent.applyFilter()
-                        }
-                        background: Rectangle {
-                            radius: theme.radiusSm
-                            color: theme.well
-                            border.width: 1
-                            border.color: parent.activeFocus ? root.accent : theme.hairline
-                        }
-                        Keys.onEscapePressed: {
-                            if (text !== "") {
-                                text = ""
-                                applyFilter()
-                            } else {
-                                island.forceActiveFocus()
-                            }
-                        }
+                        onLeave: island.forceActiveFocus()
                     }
                     IconButton {
                         iconName: "ai"
@@ -3280,7 +3344,8 @@ Window {
                     // Under the grid come the break bar and the microphone/camera line when they show (each with its spacing), then the bottom padding.
                     readonly property real belowGrid: 20 + (breakBar.visible ? breakBar.implicitHeight + panel.spacing : 0)
                                                       + (privacyLine.visible ? privacyLine.implicitHeight + panel.spacing : 0)
-                    readonly property real roomBelow: (root.height - 2) / island.scale - y - belowGrid
+                                                      + (nav.visible ? nav.implicitHeight + panel.spacing : 0)
+                    readonly property real roomBelow: (root.height - 2) / island.scale - root.floatTop - y - belowGrid
                     Layout.preferredHeight: Math.max(cellHeight, Math.min(Math.ceil(count / tilesPerRow) * cellHeight, maxRows * cellHeight, roomBelow))
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
@@ -3582,6 +3647,21 @@ Window {
                     sourceComponent: SettingsPage { shell: root }
                 }
 
+                IslandNav {
+                    id: nav
+                    visible: theme.onedesk && root.navShown
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 8
+                    Layout.rightMargin: 8
+                    // at the bottom of the card, also when the card is taller than this page needs (floorH)
+                    transform: Translate { y: Math.max(0, root.floorH - panel.implicitHeight) }
+                    page: root.page
+                    tasksBadge: tasks.overdueCount
+                    moreOpen: moreMenu.visible
+                    onPick: (target) => root.page = target
+                    onMore: (from) => moreMenu.openOver(from)
+                }
+
                 Item { Layout.preferredHeight: 4 }
             }
 
@@ -3594,7 +3674,7 @@ Window {
                 anchors.bottom: parent.bottom
                 anchors.leftMargin: 8
                 anchors.rightMargin: 8
-                anchors.bottomMargin: 8
+                anchors.bottomMargin: nav.visible ? nav.height + 24 : 8 // above the dock
                 spacing: 6
                 z: 10
 
@@ -3747,8 +3827,8 @@ Window {
         enabled: !root.widgetMode // widget mode: pointing at the top edge opens nothing, the card is what you click
         visible: !root.widgetMode
         x: (root.width - width) / 2
-        width: 300
-        height: 3
+        width: root.floatTop > 0 ? Math.max(300, island.width * island.scale) : 300
+        height: Math.max(3, root.floatTop) // also the gap above a floating capsule, so crossing it is not leaving
         HoverHandler {
             id: edgeHover
             onHoveredChanged: {
@@ -4282,6 +4362,39 @@ Window {
         Action { text: "No category"; onTriggered: root.moveTo(assignMenu.targetIds, "") }
         DarkSeparator {}
         Action { text: "New category…"; onTriggered: root.beginCategoryEdit("new", "", assignMenu.targetIds) }
+    }
+
+    DarkMenu { // OneDesk look: the + button
+        id: addMenu
+        Action { text: "Add files…"; onTriggered: addDialog.open() }
+        Action { text: "New note"; onTriggered: root.newNote() }
+        Action { text: "New category…"; onTriggered: root.beginCategoryEdit("new", "", []) }
+    }
+
+    DarkMenu { // OneDesk look: More, in the dock of pages. A row that has nothing to show is left out.
+        id: moreMenu
+        width: 210
+        // Its height is only known once it is open, so its place follows it.
+        x: parent ? parent.width - width : 0
+        y: -height - 8
+        function openOver(item) { parent = item; open() }
+        component MoreRow: DarkMenuItem { height: visible ? implicitHeight : 0 }
+        MoreRow { text: "Music"; visible: media.active; onTriggered: root.page = "music" }
+        MoreRow { text: "Timer"; onTriggered: root.page = "timer" }
+        MoreRow { text: "Clipboard"; onTriggered: root.page = "clipboard" }
+        MoreRow { text: "Color picker"; visible: colorPicker.supported || notch.recentColors.length > 0; onTriggered: root.page = "color" }
+        MoreRow { text: "Camera"; onTriggered: root.page = "camera" }
+        MoreRow { text: "Dev"; onTriggered: root.page = "dev" }
+        DarkSeparator {}
+        MoreRow { text: "Sharing…"; visible: share.count + nearby.count > 0; onTriggered: root.sharePopup().openSessions() }
+        MoreRow { text: "Recently removed (" + notch.removedCount + ")"; visible: notch.removedCount > 0; onTriggered: { root.page = "shelf"; notch.categoryFilter = "__removed__" } }
+        MoreRow {
+            text: root.inRemoved ? "Empty recently removed…" : "Clear all files…"
+            visible: root.page === "shelf" && list.count > 0 && notch.batchLabel === ""
+            onTriggered: { confirmClear.count = notch.visibleIds().length; confirmClear.open() }
+        }
+        MoreRow { text: root.pinned ? "Unpin" : "Keep open"; visible: root.capsuleMode !== "open"; onTriggered: root.pinned = !root.pinned }
+        MoreRow { text: "Settings"; onTriggered: root.page = "settings" }
     }
 
     DarkMenu {

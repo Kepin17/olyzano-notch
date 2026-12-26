@@ -15,16 +15,22 @@ AbstractButton {
     signal menuRequested()
     signal dropDone()
     implicitHeight: 28
-    implicitWidth: chipRow.implicitWidth + 24
+    implicitWidth: chipRow.implicitWidth + (theme.onedesk ? 20 : 24)
     // The active chip is tinted (soft accent fill, accent text and outline), the way Washi's vermilion outline is.
     readonly property bool filled: false
-    readonly property color ink: chip.active ? theme.accentText : theme.text
+    readonly property color ink: theme.onedesk ? (chip.active ? theme.text : theme.textDim) : chip.active ? theme.accentText : theme.text
     background: Rectangle {
         radius: theme.washi ? theme.chipRadius : theme.radiusSm
-        color: chip.dropHover ? theme.accentFaint : chip.active ? Qt.alpha(theme.accent, 0.16) : chip.hovered ? theme.hoverFill : "transparent"
-        border.width: 1
+        color: chip.dropHover ? theme.accentFaint : chip.active && !theme.onedesk ? Qt.alpha(theme.accent, 0.16) : chip.hovered ? theme.hoverFill : "transparent"
+        border.width: theme.onedesk && !chip.dropHover ? 0 : 1
         border.color: chip.dropHover ? theme.accent : chip.active ? Qt.alpha(theme.accent, 0.45) : theme.washi ? theme.outline : theme.hairline
         Behavior on color { enabled: activities.animations; ColorAnimation { duration: 120 } }
+        Rectangle { // OneDesk: the open category is underlined
+            visible: theme.onedesk && chip.active
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
+            width: 16; height: 2; radius: 1
+            color: theme.accent
+        }
     }
     contentItem: Item {
         Row {
@@ -55,6 +61,7 @@ AbstractButton {
                 font.weight: Font.Medium
             }
             Rectangle { // the count, as a small badge
+                visible: !theme.onedesk
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(18, countText.implicitWidth + 10)
                 height: 16

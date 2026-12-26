@@ -21,6 +21,12 @@ const Style Styles[] = {
       "#2a1215", "#2a1f0a", "#12262e", nullptr, "#30d158", "#ff453a", "#ff9f0a", "#5ac8fa", "#7fb5cf"},
      {"#ffffff", "#1d1d1f", "#3a3a3c", "#6e6e73", "#aeaeb2", "#8e8e93", "#f0f0f2", "#e5e5ea", "#d1d1d6", "#f5f5f7", "#f5f5f7", "#d2d2d7",
       "#fde8e7", "#fff3e0", "#e5f4fb", nullptr, "#30d158", "#ff453a", "#ff9f0a", "#5ac8fa", "#7fb5cf"}},
+    // The colours of the OneDesk Plasma theme, so the notch looks like its dock and widgets. Goes with a floating capsule and a dock of pages (Main.qml).
+    {"onedesk", "OneDesk", "Matches the OneDesk desktop theme: a floating card with a small dock.",
+     {"#27282c", "#ececee", "#d3d4d8", "#a0a2a8", "#6e7077", "#8f929b", "#36373c", "#404147", "#4b4d53", "#1f2023", "#2d2e33", "#43454b",
+      "#3a2526", "#3a2e22", "#23303f", nullptr, "#5cc2b6", "#f08a82", "#e89b75", "#8ab0f0", "#8ab0f0"},
+     {"#f1f1f2", "#1d1e20", "#3a3c40", "#5f6166", "#9a9ca1", "#6e7076", "#ffffff", "#f8f8f9", "#d2d3d6", "#e4e5e8", "#fafafb", "#cdced2",
+      "#f7e1df", "#f5e6dc", "#dfe9f8", nullptr, "#0f766e", "#c0392f", "#a2471f", "#1f5dc2", "#2468d6"}},
     {"washi", "Washi 和紙", "Sumi ink and washi paper, with a vermilion (shu) accent.",
      {"#14120f", "#efe9dc", "#d9d1c0", "#9b917f", "#5f574b", "#7a705f", "#211e1a", "#2b2722", "#37322b", "#0e0c0a", "#1a1714", "#3b352d",
       "#2c1512", "#2a2110", "#152029", "#d4493b", "#7d9a5a", "#d4493b", "#d9a23a", "#6f97b5", "#8aa2b0"},
@@ -113,10 +119,10 @@ void Theme::setStyle(const QString &style)
 {
     if (style == m_style)
         return;
-    const bool washiBefore = washi();
+    const bool washiBefore = washi(), onedeskBefore = onedesk();
     m_style = style;
     emit paletteChanged();
-    if (washi() != washiBefore)
+    if (washi() != washiBefore || onedesk() != onedeskBefore)
         emit metricsChanged(); // radii, chipRadius, displayFont, washi itself
 }
 

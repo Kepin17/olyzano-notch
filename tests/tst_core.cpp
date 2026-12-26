@@ -5273,6 +5273,18 @@ private slots:
         QCOMPARE(DocTools::imagesToPdf({a, b}, two), QString());
         QCOMPARE(DocTools::pdfPageCount(two), 2);
 
+        // "Convert to PDF" with several pictures picked: one PDF with a page each, not a PDF per picture
+        const DocTools::ToolInput inA{a, QStringLiteral("a"), QStringLiteral("a.png")}, inB{b, QStringLiteral("b"), QStringLiteral("b.jpg")};
+        const auto together = DocTools::runTool(QStringLiteral("convert"), {inA, inB}, QStringLiteral("pdf"), m_tmp.path());
+        QCOMPARE(together.error, QString());
+        QCOMPARE(together.outputs.size(), 1);
+        QCOMPARE(DocTools::pdfPageCount(together.outputs.first().first), 2);
+        // one picture keeps its own name, and other formats still give a file per picture
+        const auto single = DocTools::runTool(QStringLiteral("convert"), {inA}, QStringLiteral("pdf"), m_tmp.path());
+        QCOMPARE(single.outputs.size(), 1);
+        QVERIFY(single.outputs.first().second.startsWith(QLatin1Char('a')));
+        QCOMPARE(DocTools::runTool(QStringLiteral("convert"), {inA, inB}, QStringLiteral("webp"), m_tmp.path()).outputs.size(), 2);
+
         const QString four = m_tmp.filePath(QStringLiteral("four.pdf"));
         QCOMPARE(DocTools::mergePdfs({two, two}, four), QString());
         QCOMPARE(DocTools::pdfPageCount(four), 4);

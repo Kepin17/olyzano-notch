@@ -680,6 +680,8 @@ ToolResult runTool(const QString &kind, const QList<ToolInput> &inputs, const QS
         const QString name = paths.size() == 1 ? inputs.first().base + QStringLiteral(".pdf")
                                                : QStringLiteral("Images (%1 pages).pdf").arg(paths.size());
         r.error = imagesToPdf(paths, out(name));
+        if (!r.error.isEmpty())
+            r.outputs.clear(); // a picture that cannot be read: no half finished PDF on the shelf
         r.summary = QStringLiteral("Made a %1-page PDF").arg(paths.size());
     } else if (kind == QLatin1String("compress")) {
         qint64 before = 0, after = 0;
@@ -766,6 +768,12 @@ ToolResult runTool(const QString &kind, const QList<ToolInput> &inputs, const QS
     } else if (kind == QLatin1String("ocr-copy") || kind == QLatin1String("ocr-note")) {
         const bool pdf = inputs.first().name.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive);
         r.error = recognizeText(inputs.first().path, pdf, &r.text);
+    } else if (kind == QLatin1String("convert") && option == QLatin1String("pdf") && inputs.size() > 1
+               && std::all_of(inputs.begin(), inputs.end(), [](const ToolInput &in) {
+                      const Kind k = ConvertModel::kindOf(QMimeDatabase().mimeTypeForFile(in.path).name(), in.name);
+                      return k == Kind::Image || k == Kind::Svg;
+                  })) {
+        return runTool(QStringLiteral("images-pdf"), inputs, {}, workDir); // several pictures become one PDF, a page each, in the order picked
     } else if (kind == QLatin1String("convert")) {
         const auto reserve = [&](const QString &name) { return workDir + u'/' + FileService::uniqueName(workDir, FileService::safeFileName(name)); };
         int files = 0;

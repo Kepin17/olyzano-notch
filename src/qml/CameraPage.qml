@@ -30,7 +30,7 @@ ColumnLayout {
         id: holder
         Layout.fillWidth: true
         // the window is 620 high, and the header, the page bar and the two choices above take about 180 of it: what is left is all there is
-        readonly property real room: Math.max(240, page.shell.height - 190)
+        readonly property real room: Math.max(240, page.shell.height - 190 - page.shell.navExtra)
         Layout.preferredHeight: page.shown === "record" ? Math.min(470, room) : Math.min(view.item ? view.item.implicitHeight : 80, room)
         clip: true
         Flickable {

@@ -27,6 +27,8 @@ public:
     Q_INVOKABLE QVariantMap options(const QString &name) const;
     Q_INVOKABLE void setOption(const QString &name, const QString &key, int value);
     int option(const QString &name, const QString &key) const;
+    // The general switch was turned off: every monitor that said "On" for itself follows it again, connected now or not.
+    Q_INVOKABLE void followGeneralOff(const QString &key);
 
 signals:
     void changed();

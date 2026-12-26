@@ -89,6 +89,23 @@ void Monitors::setOption(const QString &name, const QString &key, int value)
     emit changed();
 }
 
+void Monitors::followGeneralOff(const QString &key)
+{
+    if (!OptionKeys.contains(key))
+        return;
+    bool any = false;
+    const QStringList stored = m_settings.allKeys();
+    for (const QString &k : stored)
+        if (k.startsWith(QLatin1String("screen/")) && k.endsWith(QLatin1Char('.') + key) && m_settings.value(k).toInt() == 1) {
+            m_settings.remove(k);
+            any = true;
+        }
+    if (!any)
+        return;
+    m_settings.sync();
+    emit changed();
+}
+
 bool Monitors::setShown(const QString &name, bool on)
 {
     if (!on && !MonitorModel::canDisable(name, connectedNames(), m_disabled)) {
